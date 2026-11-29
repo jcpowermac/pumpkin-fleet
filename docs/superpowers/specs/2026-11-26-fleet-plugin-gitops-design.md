@@ -89,7 +89,8 @@ move rather than a shell script. jcallen chose this and named the channel `stabl
 
 - Every image keeps its exact version tag (`papermc:26.3-258`) — that is what gets built and audited.
 - On a merge to `main` that changes an image's entry in `containers/images.json`, CI builds that version tag **and
-  advances `<image>:stable` to the same digest**. `stable` is the only tag nodes reference, and it moves only by CI.
+  `<image>:stable-next`**, which the canary node follows. `<image>:stable` is the tag every other node follows, and it
+  moves only by an explicit `workflow_dispatch` promote (§7b) — never by a merge.
 - **A version tag is never re-pushed.** A plugin change must therefore change the version, or nothing rebuilds and the
   version tag quietly becomes mutable — which is the thing rule 1 of `containers/README.md` exists to prevent.
   Plugin-bearing images carry a plugin revision in the version: `papermc:26.3-258-p1` → `26.3-258-p2` when only the
@@ -126,18 +127,25 @@ Volume=/srv/<node>/data:/data:Z
 Environment=EULA=true
 Environment=JAVA_MEMORY=<from WORKLOADS>
 AutoUpdate=registry
+RunInit=true
+PodmanArgs=--stop-timeout 60
 [Service]
 Restart=always
-StopTimeoutSec=60
+TimeoutStopSec=90
+[Install]
+WantedBy=default.target
 ```
 
 pyinfra (`tasks/gameserver.py` rewritten around this) owns: the data dir and its ownership
 (`podman unshare chown -R 1000:1000`, host chown of the dir first — both already documented in the
 current task), linger, `podman.socket`, firewalld ports, installing the unit + drop-in,
-`systemctl --user daemon-reload`, `systemctl --user enable --now <node>.service`, and
+`systemctl --user daemon-reload`, `systemctl --user start <node>.service` (quadlet units are
+transient: the generator applies `[Install]`, so `enable` on them is a systemd error and boot
+persistence comes from that generated link), and
 `systemctl --user enable --now podman-auto-update.timer` (user level, because the quadlets are user
 units). The current `_desired` pin-hash trick and `podman run` both go away: quadlet is the desired
-state, podman is the reconciler. `--init` is provided by quadlet's generated unit (`Delegate=yes`);
+state, podman is the reconciler. `RunInit=true` supplies the `--init` reaping (quadlet does not add
+`--init` on its own);
 verify the pumpkin PatchBukkit child-reaping concern is moot since pumpkin is out.
 
 Config is one unit file per image plus a per-node drop-in, so four nodes never need four hand-written
@@ -218,7 +226,7 @@ OPanel entry already used. Not a second file: two places declaring the same jars
     "target": "image", "install_as": "LuckPerms.jar",
     "sha256": "<computed once, committed>",
     "upstream_hashes": { "sha1": "fc8bb991…", "sha512": "188a91f0…" },
-    "mc": ["26.3"], "deps": [], "note": "…" } ] }
+    "mc": ["26.3"], "deps": [], "_note": "…" } ] }
 ```
 
 - `source` ∈ `hangar | modrinth | github | manual`. Hangar gives sha256 natively; modrinth/github give
@@ -228,8 +236,13 @@ OPanel entry already used. Not a second file: two places declaring the same jars
 - `install_as` is load-bearing, not cosmetics. Upstream filenames carry versions (`LuckPerms-Bukkit-5.5.71.jar`), so a
   new bundle never name-matches the jar already sitting in `/data/plugins` and Paper ends up loading **both** copies.
   Every jar is renamed to a canonical name at build time, and the entrypoint records what the image ships in a stamp
-  file `/data/plugins/.fleet-plugins` (one canonical name per line). Removal is a stamp diff, not pattern matching: a
-  name the stamp recorded and the current image no longer ships gets deleted; anything never in the stamp is untouched.
+  file `/data/plugins/.fleet-plugins` (one canonical name per line). Convergence is a stamp diff, not pattern matching, and
+  **for a name the fleet ships, the image is authoritative**: a bundled canonical name absent from the data dir is
+  copied; a bundled canonical name present with different bytes is replaced by the bundled build; a name the stamp
+  recorded that the image no longer bundles is deleted; anything never in the stamp is untouched. Replacement is
+  mandatory, not optional — canonical names are stable across releases, so "seed if absent, delete what is no longer
+  bundled" would never upgrade anything, and a bump PR would change the image while every existing volume kept the old
+  jar forever. To pin a custom build, ship it under a name the fleet does not use.
   This is the one deliberate exception to "the volume always wins", scoped to names the fleet itself shipped.
 - **How they get into the image:** `ADD --checksum` cannot express a variable-length list and accepts sha256 only,
   which half the upstreams do not publish. So a `plugins` build stage takes the whole list as a single build arg (JSON)
@@ -247,7 +260,7 @@ OPanel entry already used. Not a second file: two places declaring the same jars
 A scheduled job in this repo (GitHub Actions `schedule`, same runner class as the existing builds —
 it needs no fleet access, only Hangar/Modrinth/GitHub):
 
-1. Read `containers/plugins.json`.
+1. Read `containers/images.json`.
 2. Resolve each entry: Hangar `GET /api/v1/projects/<slug>/versions?platform=PAPER&platformVersion=<mc>&channel=Release&limit=N`
    (server-side compat filter, verified to work: WorldEdit → 7.4.6 for 26.3, 7.3.9 for 1.21.1, none for
    a fake version); Modrinth `/v2/project/<slug>/version` filtered by `loaders ∩ {paper,bukkit,spigot,folia}`
@@ -256,13 +269,13 @@ it needs no fleet access, only Hangar/Modrinth/GitHub):
 3. Expand dependency closure: Hangar `pluginDependencies[].projectId` resolved through
    `/api/v1/projects/<id>`; Modrinth `dependencies[].project_id`. Required deps become manifest entries
    automatically; optional deps are reported, not installed.
-4. Download candidate jars, compute sha256, and write a branch + PR that edits `plugins.json` with:
+4. Download candidate jars, compute sha256, and write a branch + PR that edits `images.json` with:
    old → new version, upstream changelog URL, sha256, the compat evidence, declared deps added, and a
    **staleness warning** when the newest release predates the server pin (Vault 1.7.3 from 2020 is the
    example). Entries whose newest release does not declare the pinned MC version are reported as
    `incompatible: newest X supports …` and left alone. Entries with `source: manual` are only re-verified.
 5. A human reviews and merges. Merge runs `containers.yml`, which builds the new version tag and
-   advances `stable`. Convergence is then automatic (§1–2).
+   `stable-next`; `stable` moves only by the promote dispatch (§7b). Convergence is then automatic (§1–2).
 
 Rate limits are a non-issue at this scale: 9 declarations resolved in 9 calls / 4.8 s against Hangar's
 20-per-5s and Modrinth's 300-per-minute. The job stays sequential with a small sleep.
@@ -306,14 +319,37 @@ network path — 202 just needs its container and its firewalld port, which is w
 ### 8. Rebuild end to end (the redeploy)
 
 1. `configs/pins.env`: OS channel `pumpkin-os:stable`, FCOS import build pinned, node VMIDs/IPs as today.
-2. `scripts/fleet/20-create-nodes.sh` → ensure `pool/mcdata/<node>` exists (§2b), destroy the VM **with its OS disk
-   only** (`scsi0` detached first, or destroyed by name so the host-owned `scsi1` zvol is left alone), re-import the
-   pinned qcow2 for `scsi0`, re-attach `/dev/zvol/pool/mcdata/<node>` as `scsi1`, then start; each node rebases to
-   `pumpkin-os:stable` on first boot (~5–10 min, already the proven path).
-3. `uv run pyinfra inventory/hosts.py --group game_nodes tasks/gameserver.py` → quadlet units, dirs and
-   ownership, socket, firewalld, timers, enable+start.
-4. Verify: unit active, image digest matches `stable`, declared plugins loaded, mc-ping answers.
-5. OS updates then happen by themselves (§4); plugin updates only by merged bump PR (§6).
+2. `scripts/fleet/15-ensure-data-disks.sh` → create `pool/mcdata/<node>` and attach it as `scsi1` to the node **that is
+   still running** (§2b). Read-only decision pass first: it refuses rather than detach a `scsi1` that is something else.
+   Then `ssh core@<ip> ls /dev/disk/by-id` and set `FLEET_DATA_DEV=/dev/disk/by-id/<the scsi1 entry>` in
+   `configs/pins.env`. The guest name for a host zvol is slot-derived (`…HARDDISK_drive-scsi1`), so the pin is the only
+   way the deploy can name the device — and it must be set **before** step 3, which writes the `.mount` unit that step 4
+   reads its device out of. One value for the fleet: `scsi1` is the world disk on every node.
+   If the guest does not see the hot-plugged disk (step 3 then fails on `test -b`), `qm shutdown <vmid> && qm start
+   <vmid>` and re-run — `qm destroy` is never the fix for an invisible disk.
+3. `uv run pyinfra inventory/hosts.py --limit <node> tasks/gameserver.py` → writes
+   `/etc/systemd/system/srv-<node>-data.mount`, formats the zvol if it is blank, and then **refuses** a
+   `/srv/<node>/data` that holds data and is not mounted yet. That refusal is the expected outcome of this step; the
+   unit it wrote is what the next step reads.
+4. On the node, server stopped: `scripts/fleet/25-migrate-data.sh <node>` → copy the old tree onto the zvol, verify it,
+   move the original to `/srv/<node>/data.pre-zvol` (never deleted), mount the zvol at the real path.
+5. `tasks/gameserver.py` again for that node → the volume is mounted, so it proceeds (ownership, container start).
+6. `scripts/fleet/20-create-nodes.sh` → **only now** destroys and re-imports the VM. It refuses the whole run, read-only,
+   for either of two reasons, naming every offender: a node whose `scsi1` is not `/dev/zvol/pool/mcdata/<node>` (a world
+   still on `scsi0` goes with `--purge`), or a node whose world is not *proven* to be on that zvol — proven meaning
+   `/srv/<node>/data` is a mountpoint, or a finished step 4 left `/srv/<node>/data.pre-zvol` behind. Attaching the zvol
+   (step 2) is not migrating onto it (step 4), so the two are checked separately. It destroys `scsi0` and nothing else,
+   re-imports the pinned qcow2, and re-attaches the host-owned zvol; each node rebases to `pumpkin-os:stable` on first
+   boot (~5–10 min, already the proven path).
+7. `uv run pyinfra inventory/hosts.py --group game_nodes tasks/gameserver.py` for all four again: the mount unit names a
+   device path that only exists after the recreate, and every rebuilt node needs the mount, the ownership and the
+   container from this step before its server is answering.
+8. Verify: unit active, image digest matches `stable`, declared plugins loaded, mc-ping answers.
+9. OS updates then happen by themselves (§4); plugin updates only by merged bump PR (§6).
+
+Steps 2, 3, 5 and 7 are idempotent; step 4 refuses rather than overwrite; step 6 is the only irreversible one and it
+touches `scsi0` only. A rebuild that starts with step 6 destroys the worlds it was supposed to preserve — that is why
+the order is written down here and enforced in `20-create-nodes.sh`.
 
 **Prerequisites §8 must own, not assume** (raised by the builder check, checked against the repo): the FCOS fetch is
 already tracked (`scripts/spike/10-download-fcos.sh`) and already sha256-verifies the proxmoxve qcow2, but it must be
@@ -323,7 +359,8 @@ fail loudly when 150 is down (150 is this fleet's own LXC, so reading it is not 
 `scripts/fleet/20-create-nodes.sh` must attach the data disk (§2b) on every create. Today a rebuild depends on spike-era
 state that the repo does not create.
 
-**Data is not at risk in a rebuild, by construction.** `docs/plan.md` Task 8 (copy worlds off the legacy LXCs) is
+**Data is not at risk in a rebuild, by construction** — once step 4 above has run for that node. On 201 the world is
+still on `scsi0` until it does. `docs/plan.md` Task 8 (copy worlds off the legacy LXCs) is
 **descoped** — jcallen's instruction is to leave LXCs 100–107 alone, not read them, not copy from them, not stop them.
 (The authentik LXC 150 is part of *this* fleet and stays in scope; its sssd bind read in `20-create-nodes.sh` is not a
 legacy-LXC touch.) Because `/data` lives on a host-owned zvol (§2b), destroying and recreating a VM is a routine
