@@ -27,16 +27,17 @@ FROM eclipse-temurin:25-jre-ubi10-minimal
 ARG NEOFORGE_VERSION
 ENV NEOFORGE_VERSION=${NEOFORGE_VERSION}
 
-COPY --from=install /opt/neoforge /opt/neoforge
-COPY entrypoint.sh /opt/entrypoint.sh
+# --chown on the COPY: a `chown -R` afterwards copies the loader tree up into a second layer
+# rather than editing it in place, so the image would carry it twice.
+COPY --chown=1000:1000 --from=install /opt/neoforge /opt/neoforge
+COPY containers/neoforge/entrypoint.sh /opt/entrypoint.sh
 
 # UBI minimal ships no uid 1000, so it can be claimed directly.
 RUN chmod 0755 /opt/entrypoint.sh \
  && groupadd -g 1000 minecraft \
  && useradd -u 1000 -g 1000 -M -d /data -s /bin/false minecraft \
  && mkdir -p /data \
- && chown 1000:1000 /data \
- && chown -R 1000:1000 /opt/neoforge
+ && chown 1000:1000 /data
 
 USER 1000:1000
 WORKDIR /data
