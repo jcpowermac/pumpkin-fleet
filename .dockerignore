@@ -1,0 +1,10 @@
+.git
+.superpowers
+**/__pycache__
+*.pyc
+pyinfra-debug.log
+# The build context is the repo root (containers.yml), so anything big here is uploaded on
+# every local `docker build`: .venv alone is tens of megabytes, and a build never reads it.
+.venv
+build
+.pytest_cache
