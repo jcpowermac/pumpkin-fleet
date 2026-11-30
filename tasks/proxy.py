@@ -84,6 +84,15 @@ server.shell(
     ),
 )
 
+# The listen port is the entire reason 205 exists, and uCore's default zone (`FedoraServer`) has
+# only ssh/cockpit open, so without this rule every check that runs *on* the node passes while a
+# client on the LAN gets "Connection refused". Same idiom as the game ports in gameserver.py.
+server.shell(
+    name=f"Allow {port}/tcp through firewalld",
+    commands=f"firewall-cmd --add-port={port}/tcp --permanent && firewall-cmd --reload",
+    _sudo=True,
+)
+
 server.shell(
     name=f"Pull {image}:{channel} (skip if already local)",
     commands=f"podman image exists {image}:{channel} || podman pull {image}:{channel}",

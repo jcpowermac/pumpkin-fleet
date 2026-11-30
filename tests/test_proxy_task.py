@@ -11,6 +11,8 @@ what comes out. What is load-bearing here:
   and its value never reaches a command;
 - the proxy has no data zvol, so its unit must carry no `ConditionPathIsMountPoint` (the unit
   would skip forever) and the task must do no device or mount work at all.
+- the listen port is opened in the node's firewall, because a proxy only reachable from its
+  own loopback is not a proxy.
 """
 import base64
 import re
@@ -185,3 +187,13 @@ def test_the_data_dir_belongs_to_the_container_uid(ops):
     assert any(
         kind == "directory" and kwargs["path"] == proxy_lib.PROXY_DATA_DIR for kind, kwargs in ops
     )
+
+
+def test_the_listen_port_is_open_in_the_node_firewall(ops):
+    """Every check this task runs happens *on* the node, where a closed firewalld is invisible:
+    the proxy was `Done (0.62s)!` and answering on 127.0.0.1:24587 while a client on the LAN got
+    `Connection refused`, because uCore's default zone opens only ssh and cockpit."""
+    port = render_quadlet.pin("PROXY_PORT")
+    rules = [c for c in commands(ops) if f"--add-port={port}/tcp --permanent" in c]
+    assert rules, f"no firewalld rule opens {port}/tcp"
+    assert "--reload" in rules[0], "a permanent rule without a reload does not open the port"
