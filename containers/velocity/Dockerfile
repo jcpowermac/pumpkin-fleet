@@ -1,6 +1,24 @@
 # syntax=docker/dockerfile:1
 # Velocity proxy on Eclipse Temurin 25 / UBI 10 minimal (glibc) — one base for
 # the whole family (see papermc/Dockerfile for why glibc). Velocity 4 needs Java 25.
+
+# The proxy's own default config, extracted from the jar that will read it. Extracting it here is what
+# keeps `config-version` agreeing with the binary: a committed copy of the file drifts the first
+# time the proxy is bumped and Velocity then refuses its own config. The base is a python image
+# because neither UBI minimal (the runtime) nor fedora (the plugins stage's base) ships python3.
+# The URL is the same self-verifying one as below, so the stage reads exactly the bytes the
+# runtime stage runs.
+FROM docker.io/library/python:3.13-alpine AS proxyconfig
+ARG VELOCITY_VERSION
+ARG VELOCITY_SHA256
+ADD --checksum=sha256:${VELOCITY_SHA256} \
+    https://fill-data.papermc.io/v1/objects/${VELOCITY_SHA256}/velocity-${VELOCITY_VERSION}.jar \
+    /tmp/velocity.jar
+# A jar that stopped shipping the resource fails the build on purpose: a proxy with no default
+# config would generate one on the volume that the entrypoint's converge was never checked against.
+RUN python3 -c "import zipfile; open('/tmp/default-velocity.toml','wb').write(zipfile.ZipFile('/tmp/velocity.jar').read('default-velocity.toml'))" \
+ && test -s /tmp/default-velocity.toml
+
 FROM eclipse-temurin:25-jre-ubi10-minimal
 
 ARG VELOCITY_VERSION
@@ -10,6 +28,8 @@ ADD --chmod=0644 --checksum=sha256:${VELOCITY_SHA256} \
     https://fill-data.papermc.io/v1/objects/${VELOCITY_SHA256}/velocity-${VELOCITY_VERSION}.jar \
     /opt/velocity.jar
 
+COPY --chown=1000:1000 --from=proxyconfig /tmp/default-velocity.toml /opt/default-velocity.toml
+COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/velocity/entrypoint.sh /opt/entrypoint.sh
 # UBI minimal ships no uid 1000, so it can be claimed directly, and no
 # /usr/sbin/nologin either — hence /bin/false.
