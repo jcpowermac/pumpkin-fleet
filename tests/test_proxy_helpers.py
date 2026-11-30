@@ -42,12 +42,19 @@ def test_proxy_try_names_a_declared_server_and_refuses_anything_else(monkeypatch
         raise AssertionError("a PROXY_TRY that names no [servers] entry was accepted")
 
 
-def test_proxy_nodes_is_the_pin_split_and_may_be_empty(monkeypatch):
-    assert proxy.proxy_nodes() == []  # nothing is proxied until the operator says so
+def test_proxy_nodes_are_fleet_nodes_and_the_pin_may_be_empty(monkeypatch):
+    """Which names the operator has cut over is not an invariant, so this asserts the invariants
+    instead: every proxied node is a fleet node (it has a `VMID_<NAME>` pin) and no name is
+    listed twice. A typo here is a backend that starts unproxied, or one the proxy cannot route to."""
+    names = proxy.proxy_nodes()
+    assert all(render_quadlet.pin(f"VMID_{n.upper()}") for n in names), names
+    assert len(set(names)) == len(names), names
     monkeypatch.setattr(
         render_quadlet, "pin", lambda key: "plugins  vanilla" if key == "PROXY_NODES" else ""
     )
     assert proxy.proxy_nodes() == ["plugins", "vanilla"]
+    monkeypatch.setattr(render_quadlet, "pin", lambda key: "")
+    assert proxy.proxy_nodes() == []
 
 
 def test_proxy_online_mode_is_the_one_value_both_sides_share():

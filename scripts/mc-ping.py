@@ -68,9 +68,18 @@ def main() -> None:
             + struct.pack("!H", port)
             + varint(1)
         )
-        s.sendall(varint(len(payload) + 1) + varint(0) + payload)
-        # Status request: length=1, packet id 0, no payload
-        s.sendall(varint(1) + varint(0))
+        # A peer that accepts and then hangs up can do it *while we are still asking*: the
+        # sendall raises BrokenPipeError/ConnectionResetError, which used to traceback and exit 1
+        # — and exit 1 is the code the reboot gate reads as "nobody is home". A connection was
+        # made and bytes changed hands, so this is the same fact as a truncated answer. A send
+        # timeout stays uncaught: that is still "never answered".
+        try:
+            s.sendall(varint(len(payload) + 1) + varint(0) + payload)
+            # Status request: length=1, packet id 0, no payload
+            s.sendall(varint(1) + varint(0))
+        except ConnectionError as exc:
+            print(f"mc-ping: the server hung up mid-request: {exc}", file=sys.stderr)
+            sys.exit(UNPARSEABLE)
         # Everything from the first reply byte on is *an answer*, however broken: a server that
         # accepts the connection and then closes it (a crash-looping JVM, a proxy mid-teardown)
         # or sends a short body answered, and the reboot gate must not read that as silence.

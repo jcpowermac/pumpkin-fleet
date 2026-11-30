@@ -9,6 +9,7 @@ server is not hosting players — which is a tradeoff, not an oversight (report 
 import importlib.util
 import json
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -23,6 +24,10 @@ MC_PING = REPO / "scripts" / "mc-ping.py"
 _spec = importlib.util.spec_from_file_location("reboot_gate", GATE)
 reboot_gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(reboot_gate)
+
+_ping_spec = importlib.util.spec_from_file_location("mc_ping", MC_PING)
+mc_ping = importlib.util.module_from_spec(_ping_spec)
+_ping_spec.loader.exec_module(mc_ping)
 
 
 def varint(n: int) -> bytes:
@@ -189,6 +194,43 @@ def test_a_server_that_hangs_up_mid_answer_is_unparseable_not_unreachable():
     traceback and exit 1, which the gate reads as "nobody is home"."""
     closed = ping_response(lambda conn: None)          # hang up without replying
     assert closed.returncode == reboot_gate.UNPARSEABLE, (closed.returncode, closed.stderr)
+
+    # Whether mc-ping is still mid-write when the hang-up lands is a race, and until the sends
+    # were handled it decided the exit code: on a CI runner the sendall raised, mc-ping traced
+    # back and exited 1, and the gate read "nobody is home" for a proxy that was merely
+    # restarting. Which side of the race a run lands on is not forceable from a subprocess test
+    # (SO_LINGER below usually still lets the write into the kernel buffer), so what these cases
+    # pin is the guarantee that made the race harmless: hang up at any point, including mid-
+    # request, and the answer is UNPARSEABLE rather than unreachable.
+    def abort(conn):
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+    reset = ping_response(abort)
+    assert reset.returncode == reboot_gate.UNPARSEABLE, (reset.returncode, reset.stderr)
+
+
+def test_mc_ping_that_cannot_finish_asking_is_unparseable_not_unreachable(monkeypatch):
+    """The race above, forced: a connection whose writes fail. Left uncaught, the OSError
+    escapes main and Python exits 1, which is the code the gate takes as permission to reboot."""
+
+    class HungUp:
+        def settimeout(self, _timeout):
+            pass
+
+        def sendall(self, _data):
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(mc_ping.socket, "create_connection", lambda *_a, **_k: HungUp())
+    monkeypatch.setattr(sys, "argv", ["mc-ping", "127.0.0.1", "25565"])
+    with pytest.raises(SystemExit) as exc:
+        mc_ping.main()
+    assert exc.value.code == reboot_gate.UNPARSEABLE
 
     # A body whose length prefix promises more than it sends.
     short = ping_response(lambda conn: conn.sendall(varint(50) + b"short"))

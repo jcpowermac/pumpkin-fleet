@@ -1,0 +1,55 @@
+╭─────────────────────────────── Traceback (most recent call last) ────────────────────────────────╮
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/pyinfra_cli/cli.py:3 │
+│ 34 in cli                                                                                        │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/pyinfra_cli/cli.py:5 │
+│ 66 in _main                                                                                      │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/pyinfra_cli/cli.py:5 │
+│ 91 in _do_confirm                                                                                │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/rich/prompt.py:149   │
+│ in ask                                                                                           │
+│                                                                                                  │
+│   146 │   │   │   show_default=show_default,                                                     │
+│   147 │   │   │   show_choices=show_choices,                                                     │
+│   148 │   │   )                                                                                  │
+│ ❱ 149 │   │   return _prompt(default=default, stream=stream)                                     │
+│   150 │                                                                                          │
+│   151 │   def render_default(self, default: DefaultType) -> Text:                                │
+│   152 │   │   """Turn the supplied default in to a Text instance.                                │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/rich/prompt.py:292   │
+│ in __call__                                                                                      │
+│                                                                                                  │
+│   289 │   │   while True:                                                                        │
+│   290 │   │   │   self.pre_prompt()                                                              │
+│   291 │   │   │   prompt = self.make_prompt(default)                                             │
+│ ❱ 292 │   │   │   value = self.get_input(self.console, prompt, self.password, stream=stream)     │
+│   293 │   │   │   if value == "" and default != ...:                                             │
+│   294 │   │   │   │   return default                                                             │
+│   295 │   │   │   try:                                                                           │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/rich/prompt.py:211   │
+│ in get_input                                                                                     │
+│                                                                                                  │
+│   208 │   │   Returns:                                                                           │
+│   209 │   │   │   str: String from user.                                                         │
+│   210 │   │   """                                                                                │
+│ ❱ 211 │   │   return console.input(prompt, password=password, stream=stream)                     │
+│   212 │                                                                                          │
+│   213 │   def check_choice(self, value: str) -> bool:                                            │
+│   214 │   │   """Check value is in the list of valid choices.                                    │
+│                                                                                                  │
+│ /Users/jcallen/Development/pumpkin-fleet/.venv/lib/python3.13/site-packages/rich/console.py:2189 │
+│ in input                                                                                         │
+│                                                                                                  │
+│   2186 │   │   │   if stream:                                                                    │
+│   2187 │   │   │   │   result = stream.readline()                                                │
+│   2188 │   │   │   else:                                                                         │
+│ ❱ 2189 │   │   │   │   result = input()                                                          │
+│   2190 │   │   return result                                                                     │
+│   2191 │                                                                                         │
+│   2192 │   def export_text(self, *, clear: bool = True, styles: bool = False) -> str:            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+EOFError: EOF when reading a line

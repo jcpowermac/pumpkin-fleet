@@ -25,13 +25,18 @@ and plans this repo implements.
 | 202 | `plugins` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
 | 203 | `vanilla` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
 | 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G | `neoforge` | `stable` |
-| 205 | `velocity` | 10.10.10.52 | proxy — **the code ships, the VM does not exist yet**: `scripts/fleet/30-create-proxy.sh` creates it and `tasks/proxy.py` deploys it | `velocity` | `stable` (channel not seeded yet) |
+| 205 | `velocity` | 10.10.10.52 | proxy, 2 g container / 1 G heap — `scripts/fleet/30-create-proxy.sh` creates it, `tasks/proxy.py` deploys it, **no data zvol** | `velocity` | `stable` |
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
 
 Registry: `ghcr.io/jcpowermac/pumpkin-fleet/<image>:<version>` (server images) and
 `ghcr.io/jcpowermac/pumpkin-os` (the node OS). There is **no `latest` tag for a server image**
 by design, and a version tag is **never re-pushed** — a plugin change publishes a new `-pN`.
+
+Which of these exist on pve3 **today** (2026-11-30, after the fleet was destroyed and rebuilt
+one node at a time): `201` and `205`. `202`-`204` are waiting to be created with
+`scripts/fleet/20-create-nodes.sh --only <node>`. `qm list` on pve3 is the truth; this table is
+the design.
 
 Out of scope and untouchable: the legacy LXC fleet on pve3, VMIDs **100-107**.
 
