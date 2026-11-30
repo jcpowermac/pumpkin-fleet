@@ -360,6 +360,7 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 | `scripts/fleet/15-ensure-data-disks.sh [--dry-run]` | laptop | creates missing `pool/mcdata/<node>` zvols, attaches `scsi1` |
 | `scripts/fleet/20-create-nodes.sh [--render-only]` | laptop | (re)creates the four game VMs with per-node Ignition |
 | `scripts/fleet/25-migrate-data.sh [--dry-run] <node>` | **on the node, as root** | moves an existing world onto the zvol, verified |
+| `scripts/fleet/30-create-proxy.sh [--render-only]` | laptop | create VM 205 (`velocity`) with the fleet Ignition; **refuses** if the VMID exists |
 | `scripts/fleet/mount.py` | imported | by-id device resolution, `needs_format`, the `.mount` unit |
 | `scripts/fleet/reboot-gate.py` | node | decides whether a staged OS update may reboot this node |
 | `scripts/fleet/verify-plugins.py` | node | compares loaded jars with the image's declared set, writes `/run/fleet-verify.status` |
@@ -387,6 +388,7 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 | Detaching an `scsi1` that is backed by something else | `15-ensure-data-disks.sh` | it is not a rebuild step |
 | `podman rm -f` on a running world | quadlet handover | SIGKILL mid-flush corrupts a world; stop `--time 60`, then remove |
 | Migrating while the server is running | `25-migrate-data.sh` | a live copy is not a copy |
+| Destroying VM 205, ever | `30-create-proxy.sh` | `velocity.toml` and the fleet's forwarding secret live on its own OS disk; losing them means rotating the secret and redeploying every proxied node |
 | Rebooting when the server answered | `reboot-gate.py` | an answered node is a working node; silence decides |
 
 ---

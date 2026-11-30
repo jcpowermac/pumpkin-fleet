@@ -7,7 +7,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "shellcheck-py>=0.10",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

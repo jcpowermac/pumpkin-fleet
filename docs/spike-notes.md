@@ -15,12 +15,20 @@ Everything below was learned the hard way; each item has a symptom so it is reco
 | 202 | `plugins` | 10.10.10.55 | uCore, Cockpit :9090, QGA |
 | 203 | `vanilla` | 10.10.10.56 | uCore, Cockpit :9090, QGA |
 | 204 | `neoforge` | 10.10.10.57 | uCore, Cockpit :9090, QGA |
+| 205 | `velocity` | 10.10.10.52 | uCore, the fleet proxy — **no `scsi1`**, and 2 cores not 4 |
 
 - Base image: FCOS `45.20261030.3.1`, artifact `proxmoxve` / `qcow2.xz`
   (sha256 `afb24063a5464ce6b7edd7ac84440b408e40699886fbff9f01d2b8582a9f2dba`).
 - uCore target: `ostree-unverified-registry:ghcr.io/ublue-os/ucore:stable-20261122`
   (digest `sha256:b4f1969034401d4e95a0573c105ea745433db6357b8dfc33d5188f8389367706`).
 - Shape: 4 cores / 4096 MB / 40 GiB on `pool`, virtio-net on `vmbr1`, `virtio-scsi-pci`, SeaBIOS.
+  VM 205 (`velocity`, `scripts/fleet/30-create-proxy.sh`, pins `PROXY_CORES/MEM_MB/DISK_GB`) is
+  **2 cores / 4096 MB** and the only VM with **no `scsi1`**: a proxy holds no world, so
+  `pool/mcdata/velocity` would protect four files that `tasks/proxy.py` regenerates — and its
+  quadlet unit would then carry the game nodes' `ConditionPathIsMountPoint` guard, which with
+  nothing ever mounted there skips the proxy at every boot (`require_data_mount=False`).
+  `30-create-proxy.sh` therefore never destroys 205, unlike `20-create-nodes.sh`: on this VM the
+  config and the fleet's one forwarding secret sit on the OS disk itself.
 - Rebase time: ~5–6 min per node with 4 pulls in parallel from ghcr.io.
 
 **Open discrepancy:** the plan specifies **6144 MB for `neoforge`** (4 GiB heap + JVM overhead).
