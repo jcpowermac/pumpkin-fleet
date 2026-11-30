@@ -38,9 +38,9 @@ def test_expected_jars_come_from_the_manifest_as_canonical_names():
 
 
 def test_image_without_declared_plugins_expects_nothing():
-    """velocity and neoforge declare `"plugins": []`; an empty set must still be ok."""
-    for image in ("velocity", "neoforge"):
-        assert verify_plugins.expected_jars(MANIFEST, image) == set()
+    """velocity declares `"plugins": []`; an empty set must still be ok — a proxy loads no jar,
+    so its node-side check has nothing to look for and must not report a failure."""
+    assert verify_plugins.expected_jars(MANIFEST, "velocity") == set()
 
 
 def test_an_unknown_image_says_so():

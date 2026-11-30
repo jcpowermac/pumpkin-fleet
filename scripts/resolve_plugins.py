@@ -325,8 +325,12 @@ def resolve_manifest(image: dict, problems: list[str] | None = None) -> list[dic
 
         for dep in expand_deps(resolved):
             required = next((d["required"] for d in resolved.deps if d["slug"] == dep.slug), False)
-            # Optional upstream dependencies are reported in `deps`, never installed.
-            if required and dep.slug not in declared.values():
+            # Optional upstream dependencies are reported in `deps`, never installed. A required
+            # one is skipped when the manifest already names that slug *or* already ships a jar
+            # under the name it would land in: fabric-api.jar here comes from the GitHub release,
+            # so the slug alone does not recognise it and the closure would add a second entry
+            # fighting the first over one jar name.
+            if required and dep.slug not in declared.values() and dep.install_as not in declared:
                 declared[dep.install_as] = dep.slug
                 pending.append({"name": dep.name, "slug": dep.slug, "source": dep.source,
                                 "mc": list(seed.get("mc", [])), "install_as": dep.install_as})

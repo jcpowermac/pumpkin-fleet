@@ -22,6 +22,27 @@ RUN mkdir -p /opt/neoforge \
  && rm -f /tmp/installer.jar
 
 
+# The mods declared in containers/images.json (Proxy Compatible Forge, for Velocity modern
+# forwarding), fetched in a throwaway stage: a NeoForge node behind the proxy is unreachable
+# without it, so it is as much build input as the loader. CI passes them as one flat list of
+# `url install_as sha256` triples.
+FROM docker.io/library/fedora:42 AS plugins
+ARG PLUGIN_TRIPLETS
+# An image carrying this stage declares plugins, so an empty arg means the manifest
+# and the build disagree — fail rather than ship a server with none of them.
+RUN set -eu; \
+    if [ -z "${PLUGIN_TRIPLETS:-}" ]; then \
+      echo "PLUGIN_TRIPLETS is empty but this image declares plugins" >&2; exit 1; \
+    fi; \
+    mkdir -p /opt/plugins; cd /opt/plugins; \
+    set -- ${PLUGIN_TRIPLETS}; \
+    while [ "$#" -ge 3 ]; do \
+      curl -fsSL "$1" -o "$2"; echo "$3  $2" | sha256sum -c; shift 3; \
+    done; \
+    [ "$#" -eq 0 ] || { echo "PLUGIN_TRIPLETS is not a list of triples" >&2; exit 1; }
+# shortcut: the arg is word-split, so no url or install_as may contain whitespace
+# (all four CDNs satisfy); upgrade to a TSV build arg if one ever needs it.
+
 FROM eclipse-temurin:25-jre-ubi10-minimal
 
 ARG NEOFORGE_VERSION
@@ -30,6 +51,9 @@ ENV NEOFORGE_VERSION=${NEOFORGE_VERSION}
 # --chown on the COPY: a `chown -R` afterwards copies the loader tree up into a second layer
 # rather than editing it in place, so the image would carry it twice.
 COPY --chown=1000:1000 --from=install /opt/neoforge /opt/neoforge
+# /opt/plugins -> /opt/bundled-mods: the loader looks in mods/, and the entrypoint
+# seeds from there into /data/mods.
+COPY --chown=1000:1000 --from=plugins /opt/plugins /opt/bundled-mods
 # The front-door converge (Velocity forwarding): same lib for every backend image.
 COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/neoforge/entrypoint.sh /opt/entrypoint.sh

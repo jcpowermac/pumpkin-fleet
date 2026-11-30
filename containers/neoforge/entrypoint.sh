@@ -28,11 +28,17 @@ for p in server.properties eula.txt ops.json whitelist.json \
   ln -s "/data/$p" "/opt/neoforge/$p"
 done
 
+. /opt/lib/plugin-seed.sh
+. /opt/lib/proxy-config.sh
+# Converge /data/mods onto the mods baked into the image: for a mod name this image ships,
+# the image is authoritative (a stale build is replaced); a mod under any other name is
+# the operator's.
+seed_plugins /opt/bundled-mods /data/mods fleet-mods
+
 # Velocity modern forwarding for a NeoForge server is Proxy Compatible Forge (baked in, see
 # containers/images.json) plus its secret, which arrives as VELOCITY_SECRET in the quadlet unit.
 # Converged after the symlinks above, and a no-op for a node the fleet has not put behind the
 # proxy.
-. /opt/lib/proxy-config.sh
 converge_backend_frontdoor /data
 
 if [ "${EULA:-false}" = "true" ]; then echo "eula=true" > /data/eula.txt; fi

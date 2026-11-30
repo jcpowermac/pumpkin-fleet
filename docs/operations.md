@@ -363,6 +363,7 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 | `scripts/fleet/mount.py` | imported | by-id device resolution, `needs_format`, the `.mount` unit |
 | `scripts/fleet/reboot-gate.py` | node | decides whether a staged OS update may reboot this node |
 | `scripts/fleet/verify-plugins.py` | node | compares loaded jars with the image's declared set, writes `/run/fleet-verify.status` |
+| `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |

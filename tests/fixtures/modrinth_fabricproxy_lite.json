@@ -1,0 +1,386 @@
+[
+  {
+    "game_versions": [
+      "26.1",
+      "26.1.1",
+      "26.1.2",
+      "26.2",
+      "26.3"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "CsEpiziv",
+    "project_id": "8dI2tmqs",
+    "author_id": "c6Kzouz5",
+    "featured": false,
+    "name": "2.12.0",
+    "version_number": "v2.12.0",
+    "changelog": "## What's Changed\n* Bump Minecraft to version 26.1 by @Timongcraft in [#146](https://github.com/OKTW-Network/FabricProxy-Lite/pull/146)\n* Prepare for version v2.12.0 by @jimchen5209 in [#147](https://github.com/OKTW-Network/FabricProxy-Lite/pull/147)\n\n## New Contributors\n* @Timongcraft made their first contribution in [#146](https://github.com/OKTW-Network/FabricProxy-Lite/pull/146)\n\n## SHA256 Checksum\n```\ndca0d05685afaa25d554372ad118d90b6b27f85ded93e6db0b85d822aa29342a  FabricProxy-Lite-2.12.0.jar\n```\n\n**Full Changelog**: https://github.com/OKTW-Network/FabricProxy-Lite/compare/v2.11.0...v2.12.0",
+    "changelog_url": null,
+    "date_published": "2026-03-28T11:51:42.581399Z",
+    "downloads": 39901,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "cBDvErtb",
+        "hashes": {
+          "sha1": "99cc28b39a7a8dd47c478341e13ff451678d5b4d",
+          "sha512": "b479c3ed1fe83929cad40e5c925ae2702da879b88a0271a24266cd21ecc037953f347cbe61ac7b7334e087544ee2ce5bf1f041fc3e64f50474404ad564c146f7"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar",
+        "filename": "FabricProxy-Lite-2.12.0.jar",
+        "primary": true,
+        "size": 73512,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "required"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.21.10",
+      "1.21.11",
+      "1.21.9"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "nR8AIdvx",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": false,
+    "name": "2.11.0",
+    "version_number": "v2.11.0",
+    "changelog": "* Added support for 1.21.9 by @4drian3d in [#134](https://github.com/OKTW-Network/FabricProxy-Lite/pull/134)",
+    "changelog_url": null,
+    "date_published": "2025-10-03T03:09:59.368461Z",
+    "downloads": 42664,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "RfLF6ZG8",
+        "hashes": {
+          "sha512": "c2e1d9279f6f19a561f934b846540b28a033586b4b419b9c1aa27ac43ffc8fad2ce60e212a15406e5fa3907ff5ecbe5af7a5edb183a9ee6737a41e464aec1375",
+          "sha1": "2c6674b1561b9b263b332607ef25b7db469133ec"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/nR8AIdvx/FabricProxy-Lite-2.11.0.jar",
+        "filename": "FabricProxy-Lite-2.11.0.jar",
+        "primary": true,
+        "size": 74301,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "required"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.21",
+      "1.21.1",
+      "1.21.2",
+      "1.21.3",
+      "1.21.4",
+      "1.21.5",
+      "1.21.6",
+      "1.21.7",
+      "1.21.8"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "KqB3UA0q",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": false,
+    "name": "2.10.1",
+    "version_number": "v2.10.1",
+    "changelog": "* Fix config init",
+    "changelog_url": null,
+    "date_published": "2025-09-12T17:23:46.512985Z",
+    "downloads": 31677,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "9hiMrNoQ",
+        "hashes": {
+          "sha1": "22d2df1447e28a5ac23f3805836c640cdeef7c22",
+          "sha512": "9c0c1d44ba27ed3483bb607f95441bea9fb1c65be26aa5dc0af743167fb7933623ba6129344738b084056aef7cb5a7db0db477348d07672d5c67a2e1204e9c94"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/KqB3UA0q/FabricProxy-Lite-2.10.1.jar",
+        "filename": "FabricProxy-Lite-2.10.1.jar",
+        "primary": true,
+        "size": 74135,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "required"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.21",
+      "1.21.1",
+      "1.21.2",
+      "1.21.3",
+      "1.21.4",
+      "1.21.5",
+      "1.21.6",
+      "1.21.7",
+      "1.21.8"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "7Juknjr6",
+    "project_id": "8dI2tmqs",
+    "author_id": "c6Kzouz5",
+    "featured": false,
+    "name": "2.10.0",
+    "version_number": "v2.10.0",
+    "changelog": "## What's Changed\n* Config Refactor, support secret file and read-only config by @Tert0 in [#115](https://github.com/OKTW-Network/FabricProxy-Lite/pull/115)\n  * For config details, checkout [readme](https://github.com/OKTW-Network/FabricProxy-Lite?tab=readme-ov-file#config).\n* Update [README.md](https://github.com/OKTW-Network/FabricProxy-Lite?tab=readme-ov-file) with config options by @NorskNoobing in [#95](https://github.com/OKTW-Network/FabricProxy-Lite/pull/95)\n* Update to Minecraft 1.21.8 and Java 21 compatibility by @3r08r in [#123](https://github.com/OKTW-Network/FabricProxy-Lite/pull/123)\n* General Updates for release of 2.10.0 by @jimchen5209 in [#126](https://github.com/OKTW-Network/FabricProxy-Lite/pull/126)\n  * Remove embedded Fabric API, fabric loader will now block you when proper Fabric API is not installed.\n  * Change config `hackMaessageChain` default value to false\n\n## New Contributors\n* @Tert0 made their first contribution in [#115](https://github.com/OKTW-Network/FabricProxy-Lite/pull/115)\n* @NorskNoobing made their first contribution in [#95](https://github.com/OKTW-Network/FabricProxy-Lite/pull/95)\n* @3r08r made their first contribution in [#123](https://github.com/OKTW-Network/FabricProxy-Lite/pull/123)\n* @jimchen5209 made their first contribution in [#126](https://github.com/OKTW-Network/FabricProxy-Lite/pull/126)\n\n**Full Changelog**: [v2.9.0...v2.10.0](https://github.com/OKTW-Network/FabricProxy-Lite/compare/v2.9.0...v2.10.0)",
+    "changelog_url": null,
+    "date_published": "2025-08-27T10:23:37.612674Z",
+    "downloads": 1475,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "gpJn7zhJ",
+        "hashes": {
+          "sha512": "17a46cf558a6df63ab795a45041d04de40a2cbba74e90fec8f5c827cbf3299e5e3232778a9a8478c8ed67783a6d033fae08a63b60318da2871edabcc063d9d5b",
+          "sha1": "709e75175b665a4d0a19884b565ff3c518c7617f"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/7Juknjr6/FabricProxy-Lite-2.10.0.jar",
+        "filename": "FabricProxy-Lite-2.10.0.jar",
+        "primary": true,
+        "size": 74130,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": null,
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "required"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.21",
+      "1.21.1",
+      "1.21.2",
+      "1.21.3",
+      "1.21.4",
+      "1.21.5",
+      "1.21.6",
+      "1.21.7",
+      "1.21.8"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "AQhF7kvw",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": false,
+    "name": "2.9.0",
+    "version_number": "v2.9.0",
+    "changelog": "# Note\nFor Minecraft 1.21.1+, you need to install the corresponding version of Fabric-API.\n\n# Change\n* update 1.21 by @lightumcc in [#89](https://github.com/OKTW-Network/FabricProxy-Lite/pull/89)",
+    "changelog_url": null,
+    "date_published": "2024-06-14T07:24:16.406509Z",
+    "downloads": 29333,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "HM3k971W",
+        "hashes": {
+          "sha512": "3044f36df7e83021210a7c318def18a95b5dbf5e3230bb72a3ddb42ebdda33f248c6d12efcee1240ff0c54600d68d147afa105d04ee37a90acb9409619c89848",
+          "sha1": "08542e32123a23f017aaf8ea718de5520e9914f9"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/AQhF7kvw/FabricProxy-Lite-2.9.0.jar",
+        "filename": "FabricProxy-Lite-2.9.0.jar",
+        "primary": true,
+        "size": 269774,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": "HXzEJYgV",
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "embedded"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.20.5"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "pKclvAHk",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": true,
+    "name": "2.8.0",
+    "version_number": "v2.8.0",
+    "changelog": "* Updated to 1.20.5 by @Binero in [#84](https://github.com/OKTW-Network/FabricProxy-Lite/pull/84)",
+    "changelog_url": null,
+    "date_published": "2024-04-24T08:55:40.300460Z",
+    "downloads": 3845,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "TjgqUbL0",
+        "hashes": {
+          "sha1": "52f76d83abf7b29bf02c1a51e74f95e2c6911b08",
+          "sha512": "7c8f8f902f7b44b29e51ca60a37af4cc2e079762253b72a307cb57b0e7eaabaaf3be218fc541e3effa799695131fbc27c54233a0f90f5ae389a5b853a0cb0ce4"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/pKclvAHk/FabricProxy-Lite-2.8.0.jar",
+        "filename": "FabricProxy-Lite-2.8.0.jar",
+        "primary": true,
+        "size": 269710,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": "zrJxy4cn",
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "embedded"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.20.2",
+      "1.20.3",
+      "1.20.4"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "Mxw3Cbsk",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": true,
+    "name": "2.7.0",
+    "version_number": "v2.7.0",
+    "changelog": "## What's Changed\n* Minecraft 1.20.2\n* Support modifying the disconnection message by @wifi-left in [#62](https://github.com/OKTW-Network/FabricProxy-Lite/pull/62)",
+    "changelog_url": null,
+    "date_published": "2023-10-28T12:09:49.265507Z",
+    "downloads": 14881,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "xHdJbytq",
+        "hashes": {
+          "sha512": "48e04635d979cbd9a442823738b6814395d36aeb85ad261bdd4d002f663146f6b4f3196f69326560f63ca580d765660ee3a518d440c1ad6f41ae7240dbc40def",
+          "sha1": "e6347ca3365edcc2fa0b2b04c69f5f673a47a1b7"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/Mxw3Cbsk/FabricProxy-Lite-2.7.0.jar",
+        "filename": "FabricProxy-Lite-2.7.0.jar",
+        "primary": true,
+        "size": 273059,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": "Hk8zAzIB",
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "embedded"
+      }
+    ]
+  },
+  {
+    "game_versions": [
+      "1.20.1"
+    ],
+    "loaders": [
+      "fabric"
+    ],
+    "environment": "dedicated_server_only",
+    "id": "XJmDAnj5",
+    "project_id": "8dI2tmqs",
+    "author_id": "pgvOOeJQ",
+    "featured": false,
+    "name": "2.6.0",
+    "version_number": "v2.6.0",
+    "changelog": "## What's Changed\n* Updated to 1.20-pre1 by @BlueGamingCat1 in [#54](https://github.com/OKTW-Network/FabricProxy-Lite/pull/54)\n* Update to 1.20.1 by @Tetricz in [#57](https://github.com/OKTW-Network/FabricProxy-Lite/pull/57)",
+    "changelog_url": null,
+    "date_published": "2023-06-21T11:35:48.989127Z",
+    "downloads": 27522,
+    "version_type": "release",
+    "status": "listed",
+    "requested_status": null,
+    "files": [
+      {
+        "id": "FCHToyBW",
+        "hashes": {
+          "sha1": "4953b0c78fb6556b537f5bad93099c212b5e9f18",
+          "sha512": "365d29ebaeca55ffdaa4d066141559b00e3177437b0d9fabee3996fcdbd8e2fb8ae45c0c600cb357a042efe750caa2b6efaaffa439f5710cbb04deeae994b7dd"
+        },
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/XJmDAnj5/FabricProxy-Lite-2.6.0.jar",
+        "filename": "FabricProxy-Lite-2.6.0.jar",
+        "primary": true,
+        "size": 209342,
+        "file_type": null
+      }
+    ],
+    "dependencies": [
+      {
+        "version_id": "K1pOTt6K",
+        "project_id": "P7dR8mSH",
+        "file_name": null,
+        "dependency_type": "embedded"
+      }
+    ]
+  }
+]

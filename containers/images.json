@@ -106,12 +106,27 @@
   },
   {
     "name": "neoforge",
-    "version": "26.3.0.115",
+    "version": "26.2.0.95-p1",
     "args": {
-      "NEOFORGE_VERSION": "26.3.0.115",
-      "NEOFORGE_SHA256": "e451494c07ef7ba090f17e3c5debdc318237db29304a40ce10f7433284db6a2a"
+      "NEOFORGE_VERSION": "26.2.0.95",
+      "NEOFORGE_SHA256": "2805c5c90a31223815979aa9feaaf7fb3a1859d5c09cdd8d6c8a14442ab6f2a8"
     },
-    "plugins": []
+    "plugins": [
+      {
+        "name": "ProxyCompatibleForge",
+        "slug": "proxy-compatible-forge",
+        "source": "modrinth",
+        "mc": [
+          "26.2"
+        ],
+        "install_as": "proxy-compatible-forge-1.3.1.jar",
+        "version": "1.3.1",
+        "url": "https://cdn.modrinth.com/data/vDyrHl8l/versions/qiZ49HIW/proxy-compatible-forge-1.3.1.jar",
+        "sha256": "ea541aff6276970d98506965c8e71bd4ad7329452f631b2f45eb08edea425271",
+        "deps": []
+      }
+    ],
+    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag \u2014 it is current for the pinned loader, not trailing it."
   },
   {
     "name": "velocity",
@@ -124,7 +139,7 @@
   },
   {
     "name": "fabric",
-    "version": "26.3-0.20.1-p1",
+    "version": "26.3-0.20.1-p2",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -169,6 +184,19 @@
         "version": "v5.5.85-fabric",
         "url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/DzQPkkXY/LuckPerms-Fabric-5.5.85.jar",
         "sha256": "18598fcb95a83f6723d8bc68a905500ed5ecac92e9909ce1f25409cdebe2df49",
+        "deps": []
+      },
+      {
+        "name": "FabricProxy-Lite",
+        "slug": "fabricproxy-lite",
+        "source": "modrinth",
+        "mc": [
+          "26.3"
+        ],
+        "install_as": "FabricProxy-Lite-2.12.0.jar",
+        "version": "v2.12.0",
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar",
+        "sha256": "dca0d05685afaa25d554372ad118d90b6b27f85ded93e6db0b85d822aa29342a",
         "deps": []
       }
     ],
