@@ -429,6 +429,36 @@ python3 scripts/mc-ping.py 10.10.10.52 24587                     # the proxy its
 sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing the pins produced
 ```
 
+### 5.12 The panel (OPanel)
+
+Every game image upstream builds a jar for carries OPanel (`papermc`, `fabric`), so the deploy
+opens **3000/tcp** on those nodes and closes it where there is no panel (`neoforge`; see
+`containers/README.md` for what upstream cannot build). `tasks/gameserver.py` derives that from
+`containers/images.json`, so the port is never a separate decision.
+
+    sudo firewall-cmd --list-ports                    # 25565/tcp 3000/tcp on a panelled node
+
+**The panel is unauthenticated on the LAN** until Traefik and authentik sit in front of it: anyone
+who can reach 10.10.0.0/16 can use it. Treat it as an admin door until then.
+
+First login — the credential is written once, on the world disk:
+
+    cat /srv/<node>/data/opanel/INITIAL_ACCESS_KEY.txt      # world-readable; also in the log
+    # log in at http://<node-ip>:3000, then delete it:
+    rm /srv/<node>/data/opanel/INITIAL_ACCESS_KEY.txt
+
+Deleting it matters: that file is the admin key, and every snapshot or backup of the data zvol
+carries a copy. OPanel asks for the same thing in its startup log
+(`podman logs <node> | grep -i initial`).
+
+A **promoted image does not reach a running container through the deploy** — the deploy pulls only
+when the image is absent. `podman-auto-update.timer` (user unit, fires 00:01 UTC) is what moves a
+node onto a new `stable`. To land a promotion while you are here:
+
+    systemctl --user start podman-auto-update.service   # the same path the timer takes
+
+Then `podman logs --since 5m <node> | grep -i opanel` should show the version you published.
+
 ---
 
 ## 6. Command reference

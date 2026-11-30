@@ -721,3 +721,42 @@ In order of cost:
 3. `podman build --platform linux/amd64` and boot it under emulation only as a last resort: a
    Paper start that takes 13 s on a node takes minutes there, and slow enough to be skipped under
    time pressure is not a proof.
+
+## 26. Proving an image by hand on a node: the volume needs the deploy's two handshakes
+
+To verify `papermc:26.3-258-p4` on the real architecture, the honest move is a throwaway container
+on the node it is meant for — same Podman, same JVM, its own volume and ports, so the live server
+is untouched. Two failures show up before the server does, and both are the deploy doing work that
+is invisible from a manual `podman run`:
+
+1. `mkdir: cannot create directory '/data/plugins': Permission denied`, on a directory the invoking
+   user owns. CoreOS enforces SELinux, and the quadlet mounts the data volume `:/data:Z`; without
+   the label option the container domain cannot write the mount no matter what the Unix mode says.
+2. Add `:Z` and it still fails, because the image runs as **uid 1000** and rootless Podman maps
+   that into `core`'s subuid range (`/etc/subuid` says `core:524288:65536`, so the container's uid
+   1000 is host uid **525287** — which is exactly who owns `/var/srv/lobby/data`). A directory
+   owned by `core` is therefore unwritable from inside.
+
+The recipe that matches what the deploy produces, without touching the live volume:
+
+```sh
+mkdir -p /var/tmp/spike
+sudo chown --reference=/var/srv/lobby/data /var/tmp/spike      # copy the mapped-uid ownership
+systemctl --user stop lobby.service                            # the node has ~3 GiB; two JVMs is one too many
+podman run -d --name spike -v /var/tmp/spike:/data:Z -e EULA=true -e JAVA_MEMORY=1G \
+  -p 3001:3000 -p 25599:25565 ghcr.io/jcpowermac/pumpkin-fleet/<image>:<tag>
+podman logs -f spike        # until "Done ("; curl -s localhost:3001 wants a 200
+podman rm -f spike; rm -rf /var/tmp/spike; systemctl --user start lobby.service
+```
+
+Two related facts, because they read as failures too:
+
+- A `stable` promotion does **not** move a running container. The deploy pulls only when the image
+  is absent; `podman-auto-update.timer` (00:01 UTC) is what cuts a node over. `systemctl --user
+  start podman-auto-update.service` runs the same path by hand. Until it fires, `lobby` happily
+  runs the previous digest while `:stable` points somewhere new, and the plugins in the volume
+  still match the old image.
+- The published `papermc`/`fabric`/`velocity`/`neoforge` images are **linux/amd64** and the nodes
+  are `x86_64`. This laptop is arm64, so `podman build` here produces an image the fleet would
+  never run, and `podman build --platform linux/amd64` boots a Minecraft server under emulation at
+  a pace that tempts you into skipping the check.
