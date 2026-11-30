@@ -84,11 +84,16 @@ command -v butane >/dev/null || { echo "butane not found" >&2; exit 1; }
 if ((RENDER_ONLY)); then
   SSSD_BIND_USER=""; SSSD_BIND_AUTHTOK=""
 else
-  SSSD_BIND="$(ssh "$PVE_HOST" pct exec 150 -- cut -d' ' -f1,2 /root/ldap-user-password | tr -d '\n')" \
+  # Read the file raw and split it here. `pct exec 150 -- cut -d' ' …` cannot survive the ssh
+  # hop: the laptop's shell eats the quotes around the space, so what pve3 runs is
+  # `cut -d -f1,2`, which fails as "the delimiter must be a single character" and lands here as
+  # an unreadable LXC — so 20-create-nodes.sh could not run at all until this was fixed, and the
+  # failure only showed up when 30-create-proxy.sh copied the block. Same trap as the
+  # nested-ssh-quoting note in AGENTS.md.
+  SSSD_RAW="$(ssh "$PVE_HOST" pct exec 150 cat /root/ldap-user-password)" \
     || { echo "authentik LXC 150 unreadable — sssd bind credential unavailable" >&2; exit 1; }
-  SSSD_BIND_USER="${SSSD_BIND%% *}"
-  SSSD_BIND_AUTHTOK="${SSSD_BIND##* }"
-  [[ -n "$SSSD_BIND_USER" && "$SSSD_BIND_USER" != "$SSSD_BIND_AUTHTOK" ]] \
+  read -r SSSD_BIND_USER SSSD_BIND_AUTHTOK _ <<<"$SSSD_RAW"
+  [[ -n "$SSSD_BIND_USER" && -n "$SSSD_BIND_AUTHTOK" ]] \
     || { echo "authentik LXC 150 unreadable — sssd bind credential unavailable" >&2; exit 1; }
 fi
 
