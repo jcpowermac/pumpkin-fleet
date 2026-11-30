@@ -46,6 +46,7 @@ def test_the_proxy_script_refuses_a_vm_that_already_exists_and_never_destroys_on
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "calls.log"
+    log.write_text("")
     fakes = {
         "ssh": """#!/usr/bin/env bash
 printf 'ssh %s\\n' "$*" >> "$FAKE_CALL_LOG"
@@ -73,16 +74,18 @@ exit 0
         f.write_text(body)
         f.chmod(0o755)
 
-    key = tmp_path / "id_ed25519.pub"
-    key.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 test@laptop\n")
+    # HOME, not CORE_SSH_PUB_KEY_FILE: configs/pins.env assigns that variable from $HOME, and
+    # sourcing it overwrites whatever the caller passed.
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 test@laptop\n")
     result = subprocess.run(
         ["bash", "scripts/fleet/30-create-proxy.sh"],
         cwd=REPO,
         env={
             **os.environ,
             "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
             "FAKE_CALL_LOG": str(log),
-            "CORE_SSH_PUB_KEY_FILE": str(key),
         },
         capture_output=True,
         text=True,
