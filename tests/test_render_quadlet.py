@@ -74,6 +74,63 @@ def test_unit_is_a_rootless_user_unit_with_install_section():
     assert "RunInit=true" in text, "the old `podman run --init` behaviour must survive"
 
 
+def test_container_unit_emits_env_lines_in_order():
+    """Fleet knowledge reaches a container as `Environment=` lines (the plugin-seed contract:
+    the image is authoritative for what runs, the unit is the desired state). Order is the
+    caller's, and a value keeps its bytes — `PROXY_SERVERS` carries `name=ip:port` pairs."""
+    text = render_quadlet.render_container_unit(
+        "velocity",
+        "ghcr.io/jcpowermac/pumpkin-fleet/velocity",
+        "stable",
+        "2g",
+        "1G",
+        "/srv/velocity/data",
+        env=[
+            ("PROXY_SERVERS", "lobby=10.10.10.54:25565,plugins=10.10.10.55:25565"),
+            ("VELOCITY_SECRET", "abc"),
+            ("PROXY_ONLINE_MODE", "true"),
+        ],
+    )
+    container = text.split("[Container]")[1].split("\n\n")[0]
+    lines = container.splitlines()
+    for line in (
+        "Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,plugins=10.10.10.55:25565",
+        "Environment=VELOCITY_SECRET=abc",
+        "Environment=PROXY_ONLINE_MODE=true",
+    ):
+        assert line in lines, f"{line} missing from [Container]"
+    assert lines.index("Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,plugins=10.10.10.55:25565") < lines.index("Environment=VELOCITY_SECRET=abc") < lines.index("Environment=PROXY_ONLINE_MODE=true")
+    assert lines.index("Environment=JAVA_MEMORY=1G") < lines.index("Environment=VELOCITY_SECRET=abc")
+
+
+def test_container_unit_without_env_is_unchanged():
+    """Every node deployed today gets this byte-for-byte; `env` must be purely additive."""
+    assert unit() == (
+        "[Unit]\n"
+        "Description=pumpkin fleet lobby (ghcr.io/jcpowermac/pumpkin-fleet/papermc:stable)\n"
+        "ConditionPathIsMountPoint=/srv/lobby/data\n"
+        "\n"
+        "[Container]\n"
+        "ContainerName=lobby\n"
+        "Image=ghcr.io/jcpowermac/pumpkin-fleet/papermc:stable\n"
+        "Network=host\n"
+        "Memory=4g\n"
+        "Volume=/srv/lobby/data:/data:Z\n"
+        "Environment=EULA=true\n"
+        "Environment=JAVA_MEMORY=2G\n"
+        "AutoUpdate=registry\n"
+        "RunInit=true\n"
+        "PodmanArgs=--stop-timeout 60\n"
+        "\n"
+        "[Service]\n"
+        "Restart=always\n"
+        "TimeoutStopSec=90\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
 def test_reboot_timer_is_randomised():
     timer, _ = render_quadlet.render_reboot_units("lobby", "Sun *-*-* 05:00")
     assert "OnCalendar=Sun *-*-* 05:00" in timer

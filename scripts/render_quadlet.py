@@ -29,9 +29,21 @@ def channel_for(node: str) -> str:
 
 
 def render_container_unit(
-    node: str, image: str, channel: str, memory: str, java_memory: str, data_dir: str
+    node: str,
+    image: str,
+    channel: str,
+    memory: str,
+    java_memory: str,
+    data_dir: str,
+    env: list[tuple[str, str]] | None = None,
 ) -> str:
-    """`image` is the repository reference without a tag; `channel` is the tag to follow."""
+    """`image` is the repository reference without a tag; `channel` is the tag to follow.
+
+    `env` is fleet knowledge the image cannot know (ports, backend addresses, the forwarding
+    secret), arriving the way every other fleet value arrives: the unit is the desired state,
+    the image is authoritative for what runs, and the entrypoint converges /data from both —
+    the same contract `plugin-seed.sh` implements for jars.
+    """
     # ConditionPathIsMountPoint is emitted in [Unit], which quadlet copies into the unit it
     # generates: a boot with the zvol missing or renamed then leaves the container stopped
     # instead of bind-mounting a plain directory on the OS disk and generating a new world.
@@ -42,6 +54,7 @@ def render_container_unit(
     # reports the condition and the mount state together when the unit comes back inactive.
     # `Before=user@1000.service` on the mount unit (scripts/fleet/mount.py) is what keeps the
     # mount ahead of the user manager at boot, so the condition should never fire at all.
+    env_lines = "".join(f"\nEnvironment={k}={v}" for k, v in (env or []))
     return f"""\
 [Unit]
 Description=pumpkin fleet {node} ({image}:{channel})
@@ -54,7 +67,7 @@ Network=host
 Memory={memory}
 Volume={data_dir}:/data:Z
 Environment=EULA=true
-Environment=JAVA_MEMORY={java_memory}
+Environment=JAVA_MEMORY={java_memory}{env_lines}
 AutoUpdate=registry
 RunInit=true
 PodmanArgs=--stop-timeout 60
