@@ -75,6 +75,18 @@ class _Run:
 
 
 def test_fetch_secret_strips_the_value_and_fails_closed():
+    calls = []
+
+    def record(cmd, **kwargs):
+        calls.append(cmd)
+        return _Run(0, "deadbeef\n")
+
+    assert proxy.fetch_secret("10.10.10.52", run=record) == "deadbeef"
+    # The file is owned by the *container's* uid 1000 (0600), which host user `core` cannot
+    # read directly; reading it through podman's own namespace is what keeps 0600 enough.
+    assert "podman unshare cat " in " ".join(calls[0])
+    assert proxy.PROXY_SECRET_FILE in " ".join(calls[0])
+
     good = _Run(0, "deadbeef\n")
     assert proxy.fetch_secret("10.10.10.52", run=good) == "deadbeef"
     for broken in (_Run(1, ""), _Run(0, "  \n")):

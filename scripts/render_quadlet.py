@@ -36,6 +36,7 @@ def render_container_unit(
     java_memory: str,
     data_dir: str,
     env: list[tuple[str, str]] | None = None,
+    require_data_mount: bool = True,
 ) -> str:
     """`image` is the repository reference without a tag; `channel` is the tag to follow.
 
@@ -55,10 +56,12 @@ def render_container_unit(
     # `Before=user@1000.service` on the mount unit (scripts/fleet/mount.py) is what keeps the
     # mount ahead of the user manager at boot, so the condition should never fire at all.
     env_lines = "".join(f"\nEnvironment={k}={v}" for k, v in (env or []))
+    # A workload with no data volume of its own (the proxy: spec §3 keeps 205 off a zvol) must
+    # not carry the guard, or the condition is never true and the unit is skipped at every boot.
+    guard = f"\nConditionPathIsMountPoint={data_dir}" if require_data_mount else ""
     return f"""\
 [Unit]
-Description=pumpkin fleet {node} ({image}:{channel})
-ConditionPathIsMountPoint={data_dir}
+Description=pumpkin fleet {node} ({image}:{channel}){guard}
 
 [Container]
 ContainerName={node}

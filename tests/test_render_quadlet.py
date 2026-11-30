@@ -103,6 +103,22 @@ def test_container_unit_emits_env_lines_in_order():
     assert lines.index("Environment=JAVA_MEMORY=1G") < lines.index("Environment=VELOCITY_SECRET=abc")
 
 
+def test_a_workload_without_a_data_volume_carries_no_mount_condition():
+    """The proxy's /data is a plain directory on its VM's OS disk by design, so the guard the
+    game nodes need would skip its unit forever."""
+    text = render_quadlet.render_container_unit(
+        "velocity",
+        "ghcr.io/jcpowermac/pumpkin-fleet/velocity",
+        "stable",
+        "2g",
+        "1G",
+        "/srv/velocity/data",
+        require_data_mount=False,
+    )
+    assert "ConditionPathIsMountPoint" not in text
+    assert "Volume=/srv/velocity/data:/data:Z" in text
+
+
 def test_container_unit_without_env_is_unchanged():
     """Every node deployed today gets this byte-for-byte; `env` must be purely additive."""
     assert unit() == (

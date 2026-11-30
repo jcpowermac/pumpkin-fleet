@@ -16,7 +16,8 @@ ucore = [
 ]
 
 infra = [
-    # ("velocity", {"ssh_hostname": "10.10.10.52"}),
+    # Uncommented by tasks/proxy.py's first run (scripts/fleet/30-create-proxy.sh makes the VM).
+    ("velocity", {"ssh_hostname": "10.10.10.52", "ssh_user": "core"}),
     # ("traefik", {"ssh_hostname": "10.10.10.10"}),
     # ("authentik", {"ssh_hostname": "10.10.10.53"}),
 ]

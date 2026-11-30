@@ -367,6 +367,7 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |
+| `tasks/proxy.py` | laptop via pyinfra | deploy the Velocity proxy on VM 205, generate the forwarding secret |
 | `gh workflow run containers.yml -f image=X [-f digest=...]` | laptop | force-rebuild, or promote/roll back a channel |
 | `gh workflow run os.yml -f digest=...` | laptop | promote/roll back `pumpkin-os:stable` |
 

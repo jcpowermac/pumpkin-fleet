@@ -75,7 +75,10 @@ def fetch_secret(ip: str, run=subprocess.run) -> str:
     `run` is a parameter so the failure paths are testable without a network.
     """
     result = run(
-        ["ssh", "-o", "BatchMode=yes", f"core@{ip}", f"cat {PROXY_SECRET_FILE}"],
+        # `podman unshare` because the file is owned by the container's uid 1000 (mode 0600):
+        # host user `core` cannot read it, and loosening the mode to make the read easy would
+        # put the secret where any local user can read it.
+        ["ssh", "-o", "BatchMode=yes", f"core@{ip}", f"podman unshare cat {PROXY_SECRET_FILE}"],
         capture_output=True,
         text=True,
     )
