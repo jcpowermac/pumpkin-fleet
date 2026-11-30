@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import mount  # noqa: E402
+import proxy  # noqa: E402
 import render_quadlet  # noqa: E402
 
 # Same module the node runs, so the expected-jar list is written by the code that reads it.
@@ -59,6 +60,24 @@ def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
 
 node = host.name
 image_name, mem, java_mem = WORKLOADS[node]
+# --- the proxy's front door -----------------------------------------------
+# A node the fleet put behind the proxy runs with online-mode=false, so its logins are only as
+# good as the secret the proxy signed them with. Fetch it before anything that could start the
+# container, and refuse rather than start: an offline-mode server with no secret to check its
+# logins is the impersonation hole Velocity's security doc is about.
+# A node NOT in PROXY_NODES gets neither line, on purpose: the entrypoints' converge no-ops
+# without a secret, so an unlisted node keeps its own online-mode=true and behaves exactly as it
+# did before the proxy existed — which is what makes cutover and rollback one pin line each.
+env: list[tuple[str, str]] | None = None
+if node in proxy.proxy_nodes():
+    try:
+        secret = proxy.fetch_secret(render_quadlet.pin("IP_VELOCITY"))
+    except SystemExit as exc:
+        raise SystemExit(
+            f"{node} is in PROXY_NODES, but {exc} — {node} was not started, because a backend "
+            "with online-mode=false and nothing signing its logins is an open door to impostors"
+        ) from None
+    env = [("VELOCITY_SECRET", secret), ("PROXY_ONLINE_MODE", proxy.proxy_online_mode())]
 image = f"{REGISTRY}/{image_name}"
 channel = render_quadlet.channel_for(node)
 ip = host.data.ssh_hostname
@@ -233,7 +252,9 @@ opanel = next((p for p in plugins if p["name"] == "opanel"), None)
 server.shell(name="Create the quadlet unit directory", commands="mkdir -p ~/.config/containers/systemd")
 _push(
     name=f"Install the {node} quadlet unit",
-    text=render_quadlet.render_container_unit(node, image, channel, mem, java_mem, data_dir),
+    text=render_quadlet.render_container_unit(
+        node, image, channel, mem, java_mem, data_dir, env=env
+    ),
     dest=unit,
     sudo=False,
 )

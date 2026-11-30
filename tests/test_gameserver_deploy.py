@@ -20,6 +20,9 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import render_quadlet  # noqa: E402
 
+sys.path.insert(0, str(REPO / "scripts" / "fleet"))
+import proxy as proxy_lib  # noqa: E402
+
 SSH_HOSTNAMES = {
     "plugins": "10.10.10.55",
     "lobby": "10.10.10.54",
@@ -33,9 +36,20 @@ BY_ID = {
 
 
 def deploy_ops(
-    node: str, blkid: str = "", pin_dev: str | None = None, by_id: str | None = None
+    node: str,
+    blkid: str = "",
+    pin_dev: str | None = None,
+    by_id: str | None = None,
+    proxy_nodes: list[str] | None = None,
+    secret: str | None = "deadbeef",
+    collected: list | None = None,
 ) -> list[tuple[str, dict]]:
     """The operations the task emits for one node, with its facts stubbed.
+
+    `proxy_nodes` is `PROXY_NODES` and `secret` what reading the proxy's forwarding secret
+    returns — None for a proxy whose secret cannot be read, which is the case that must stop a
+    deploy. `collected` receives the ops emitted before an exception, so a refusal can be
+    asserted to have started nothing.
 
     `blkid` is what `blkid -o export <device>` reports for the data disk: "" on a device
     that has never been formatted, the real output once it has. `pin_dev` is
@@ -43,6 +57,19 @@ def deploy_ops(
     `/dev/disk/by-id` listing (default: one entry naming the node).
     """
     ops: list[tuple[str, dict]] = []
+    real_nodes, real_fetch = proxy_lib.proxy_nodes, proxy_lib.fetch_secret
+    if proxy_nodes is not None:
+        proxy_lib.proxy_nodes = lambda: list(proxy_nodes)
+
+        def fetch(ip, run=subprocess.run):
+            if secret is None:
+                raise SystemExit(
+                    f"cannot read {proxy_lib.PROXY_SECRET_FILE} from core@{ip} "
+                    "(configs/pins.env IP_VELOCITY)"
+                )
+            return secret
+
+        proxy_lib.fetch_secret = fetch
     if pin_dev is not None:
         real_pin = render_quadlet.pin
         render_quadlet.pin = lambda key: pin_dev if key == "FLEET_DATA_DEV" else real_pin(key)
@@ -95,6 +122,9 @@ def deploy_ops(
                 sys.modules[name] = module
         if pin_dev is not None:
             render_quadlet.pin = real_pin
+        proxy_lib.proxy_nodes, proxy_lib.fetch_secret = real_nodes, real_fetch
+        if collected is not None:
+            collected.extend(ops)
     return ops
 
 
@@ -413,3 +443,47 @@ def test_the_deploy_fails_when_the_volume_is_not_mounted():
     assert checks, commands(deploy_ops("plugins"))
     assert f"mountpoint -q /srv/plugins/data" in checks[0]
     assert "exit 1" in checks[0]
+
+
+# --- the proxy's front door ------------------------------------------------
+#
+# A node in PROXY_NODES runs with online-mode=false, so its logins are only as good as the
+# secret the proxy signed them with. A node in that list whose secret cannot be read must not
+# start at all: an offline-mode server with nothing in front of it and nothing checking its
+# logins is the impersonation hole Velocity's security doc is about.
+
+
+def test_a_proxied_node_gets_the_secret_and_the_online_mode_mirror():
+    unit = pushed(deploy_ops("plugins", proxy_nodes=["plugins"]), "/plugins.container")
+    assert "Environment=VELOCITY_SECRET=deadbeef" in unit, unit
+    assert "Environment=PROXY_ONLINE_MODE=true" in unit
+
+
+def test_the_online_mode_mirror_is_the_proxy_value_not_the_backends():
+    """proxies.velocity.online-mode describes how *the proxy* authenticates players; the
+    backend's own server.properties is the one that goes false."""
+    unit = pushed(deploy_ops("plugins", proxy_nodes=["plugins"]), "/plugins.container")
+    assert proxy_lib.proxy_online_mode() == "true"
+    assert f"Environment=PROXY_ONLINE_MODE={proxy_lib.proxy_online_mode()}" in unit
+
+
+def test_an_unproxied_node_is_left_exactly_as_it_is_today():
+    ops = deploy_ops("plugins", proxy_nodes=[])
+    unit = pushed(ops, "/plugins.container")
+    assert "VELOCITY_SECRET" not in unit
+    assert "PROXY_ONLINE_MODE" not in unit
+    assert not any("VELOCITY_SECRET" in command for command in commands(ops))
+
+
+def test_a_proxied_node_whose_secret_cannot_be_read_is_never_started():
+    """Review Focus 1: the deploy fails, and the message names the proxy, the node that was
+    not started, and the pin that put it in this position."""
+    emitted: list = []
+    with pytest.raises(SystemExit) as exc:
+        deploy_ops("plugins", proxy_nodes=["plugins"], secret=None, collected=emitted)
+    text = " ".join(str(arg) for arg in exc.value.args)
+    assert "10.10.10.52" in text, text
+    assert "plugins" in text and "not started" in text, text
+    assert "PROXY_NODES" in text, text
+    started = [kwargs["commands"] for _, kwargs in emitted if "start" in kwargs["commands"]]
+    assert not [c for c in started if "systemctl --user start" in c], started
