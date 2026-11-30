@@ -28,12 +28,30 @@ for p in server.properties eula.txt ops.json whitelist.json \
   ln -s "/data/$p" "/opt/neoforge/$p"
 done
 
+. /opt/lib/plugin-seed.sh
+. /opt/lib/proxy-config.sh
+# Converge /data/mods onto the mods baked into the image: for a mod name this image ships,
+# the image is authoritative (a stale build is replaced); a mod under any other name is
+# the operator's.
+seed_plugins /opt/bundled-mods /data/mods fleet-mods
+
+# Velocity modern forwarding for a NeoForge server is Proxy Compatible Forge (baked in, see
+# containers/images.json) plus its secret, which arrives as VELOCITY_SECRET in the quadlet unit.
+# Converged after the symlinks above, and a no-op for a node the fleet has not put behind the
+# proxy. The mod writes its own config on first run, so a fresh volume keeps online-mode=true
+# until proxy_warmup below has let that file appear and restarted the container once.
+converge_backend_frontdoor /data config/proxy-compatible-forge.toml
+
 if [ "${EULA:-false}" = "true" ]; then echo "eula=true" > /data/eula.txt; fi
 
 # Flags: exa.y2k.diy/garden/jvm-args for Java 25 / Minecraft 26.1+ — ZGC + compact object
 # headers, matched Xms/Xmx, nothing else. ExitOnOutOfMemoryError is operational (a hung
 # OOM'd server must die so the unit restarts), not a tuning flag.
-exec java "-Xms${JAVA_MEMORY:-4G}" "-Xmx${JAVA_MEMORY:-4G}" \
+# Built as arguments rather than run inline, because proxy_warmup may start and stop this same
+# server before the real start.
+set -- java "-Xms${JAVA_MEMORY:-4G}" "-Xmx${JAVA_MEMORY:-4G}" \
   -XX:+UseZGC -XX:+UseCompactObjectHeaders -XX:+ExitOnOutOfMemoryError \
   ${JAVA_OPTS:-} \
-  @libraries/net/neoforged/neoforge/"${NEOFORGE_VERSION}"/unix_args.txt nogui
+  "@libraries/net/neoforged/neoforge/${NEOFORGE_VERSION}/unix_args.txt" nogui
+proxy_warmup /data config/proxy-compatible-forge.toml "$@"
+exec "$@"

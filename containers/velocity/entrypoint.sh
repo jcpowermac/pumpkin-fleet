@@ -1,5 +1,14 @@
 #!/bin/sh
 set -eu
+
+# Give a fresh volume the config the shipped jar generated, then set the keys the fleet owns
+# (bind, [servers], try, forwarding mode, online-mode) from this container's Environment= lines.
+# Converged on every start rather than rendered once, because Velocity rewrites this file itself
+# on shutdown — see containers/lib/proxy-config.sh.
+. /opt/lib/proxy-config.sh
+seed_velocity_config /opt/default-velocity.toml /data/velocity.toml
+converge_velocity_toml /data/velocity.toml
+
 # Same GC rationale as the game images (exa.y2k.diy/garden/jvm-args): ZGC for
 # low pause times. A proxy holds no world data, so the heap stays small.
 exec java "-Xms${JAVA_MEMORY:-512M}" "-Xmx${JAVA_MEMORY:-1G}" \

@@ -67,6 +67,17 @@ def test_install_as_unique_per_image():
         assert len(names) == len(set(names)), (image_name, names)
 
 
+def test_a_declared_downgrade_says_why():
+    """`"downgrade": "<why>"` is the manifest's only way to say "this version is lower on
+    purpose" (ci_gate refuses every other backwards move), and ci_gate prints it on every CI
+    run — a reason like "see above" would be shouted at a human and teach them nothing."""
+    for image in IMAGES:
+        if "downgrade" in image:
+            reason = image["downgrade"].strip()
+            assert len(reason) > 20, (image["name"], reason)
+            assert image["name"] == "neoforge", "a new downgrade needs a ruling in the plan"
+
+
 def test_the_fleet_images_are_the_ones_the_deploy_names():
     assert set(IMAGES) == {"papermc", "fabric", "velocity", "neoforge"}
 

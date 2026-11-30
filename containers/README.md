@@ -11,9 +11,9 @@ anything.
 | image | version | artifact | why |
 |---|---|---|---|
 | `papermc` | `26.3-258-p2` | `paper-26.3-258.jar` | Bukkit/Paper plugin API |
-| `neoforge` | `26.3.0.115` | installer, resolved at build | modded server |
+| `neoforge` | `26.2.0.95-p1` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
 | `velocity` | `4.3.1-45` | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
-| `fabric` | `26.3-0.20.1-p1` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
+| `fabric` | `26.3-0.20.1-p2` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
 
 **One base for all four:** `eclipse-temurin:25-jre-ubi10-minimal` (glibc, 136 MB
 compressed), kept current by Adoptium. `fabric` additionally uses the
@@ -123,10 +123,30 @@ Notes:
   Its first-run access key is written under that config directory on the volume, not into the
   image — the exact filename is OPanel's and is not pinned here: look in `/data/config/` and
   read the container log, which prints it on first start.
-- `velocity` listens on `24587` by design (see `velocity.toml`), not the upstream default.
+- `velocity` listens on **24587**, not upstream's 25565. On a fresh volume the entrypoint seeds
+  `velocity.toml` from `default-velocity.toml` — the config the pinned jar itself generated,
+  extracted from the jar at build time, because Velocity refuses a `config-version` it does not
+  recognise and a committed copy would start drifting the day the jar moves. It then converges
+  the five keys the fleet owns (`bind`, `[servers]`, `try`, `online-mode`,
+  `player-info-forwarding-mode`) from the `Environment=` lines in the quadlet unit, and nothing
+  else: the proxy rewrites its own file on shutdown, so comments and operator edits survive.
+  Upstream ships `player-info-forwarding-mode = "NONE"`, so **a proxy that has merely started
+  forwards nothing** — "is it up" is not the question, `grep` the file is.
+- The three backend images (`papermc`, `fabric`, `neoforge`) set their own front door from
+  `VELOCITY_SECRET` in the unit: `online-mode=false`, BungeeCord forwarding off, and the secret
+  written into the file their software owns (`config/paper-global.yml`,
+  `config/FabricProxy-Lite.toml`, `config/proxy-compatible-forge.toml`). No secret in the unit
+  means the node is not behind the proxy and nothing is touched. Those three files are written by
+  the server or the mod, not by us, so on a volume's very first boot they do not exist yet: that
+  boot keeps `online-mode=true` (authenticated, unproxied) and the container restarts once into
+  the converged config — `containers/lib/proxy-config.sh`, and spike-notes §18 for why the
+  alternative is an offline-mode server that accepts any name a client claims.
 
 ## Bumping a server
 
+   **A version tag names the image's bytes, not just the server.** When only the Dockerfile or an
+   entrypoint changed, the server version is still right and the tag is still taken: carry the
+   `-pN` revision (`velocity 4.3.1-45` -> `4.3.1-45-p1`) so CI builds a tag ghcr has never had.
 1. Edit the version and sha256 in `images.json`. Only fabric's *server* args carry no sha256
    (the installer resolves the tree); its `plugins` entries carry one each, so a hand-bumped
    plugin version there without its new sha256 fails the build, not the deploy. A changed
@@ -147,6 +167,20 @@ Notes:
    server series, because the merge would rebuild `26.3-258-p2` and re-push that tag with a
    new digest — mutating the tag the rollback pointed `stable` at. Reverted content you
    want shipped lands as a new `-pN`.
+   **`neoforge` is not a free bump: the loader and Proxy Compatible Forge move together.** The
+   proxy is the fleet's front door, and a NeoForge server takes Velocity modern forwarding from
+   PCF alone. PCF 1.3.1 covers Minecraft up to 26.2, so `neoforge` is pinned to `26.2.0.95` to
+   match it; bumping the loader to 26.3 on its own kills the node at mod construction with
+   `NoSuchFieldError: ModConfig$Type COMMON` (spike-notes §20). The entry to change is one commit
+   that moves `version`/`NEOFORGE_VERSION`/`NEOFORGE_SHA256` and PCF's `url`/`version`/`sha256`/`mc`
+   together, and the test that refuses a loader bump without a PCF bump is
+   `tests/test_manifest.py::test_plugins_declare_mc_for_their_image`.
+   A **declared downgrade** is the one version move that goes backwards, and the manifest has to
+   say so out loud: `"downgrade": "<why>"` next to the version. `scripts/ci_gate.py` refuses
+   every other backwards move (rollback is promote-only), accepts this one, and prints
+   `note: neoforge: 26.3.0.115 -> 26.2.0.95-p1 (declared downgrade: …)` on every CI run, because
+   a green build must not hide a server going back. `neoforge` carries one: its loader is pinned
+   to `26.2.0.95` because PCF covers MC 26.2. The key is refused once it stops being true.
 5. **Seeding a channel costs no build.** An image whose entry never changes (`velocity`,
    `neoforge`) gets its `stable` by dispatching `image` + the digest of its published version
    tag: `promote.sh` accepts a digest matching any published tag, so this is a retag, not a

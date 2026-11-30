@@ -1,7 +1,8 @@
 # pumpkin-fleet
 
 Pyinfra repo standing up the Minecraft fleet on **pve3** (172.31.12.99): 4 uCore
-(FCOS/OSTree) game VMs (201-204), authentik LXC (150), plus existing Velocity/Traefik
+(FCOS/OSTree) game VMs (201-204) behind a Velocity proxy VM (205), authentik LXC (150), plus
+existing Velocity/Traefik
 LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 `qm` for VMs.
 
@@ -18,6 +19,8 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 - `docs/spike-notes.md` — **everything learned the hard way**, organized as
   symptom-recognisable sections. Check it before fighting any infra problem.
 - `docs/ldap-handoff.md` — authentik LDAP setup; current state in §10 (LDAP bind fix) and §11–12 (sssd on the game nodes + cockpit login, incl. all the sssd/cockpit gotchas).
+- `docs/capacity-test-research.md` — **parked work**: how to load-test a node with ~34 simulated players.
+  Research is done, nothing is chosen or built; §7 is the open question to answer first, §9 the first spike.
 
 ## Scope note (2026-11-24)
 
@@ -42,6 +45,15 @@ maps `lobby -> papermc`. glibc is still required, but by `neoforge` (see
 
 - **Grep as `core` fails silently** (`Permission denied` → empty output reads as
   "line absent"). Use `sudo grep` on `/etc/ssh/**`, `/etc/sssd/**`, systemd units.
+- **`PROXY_NODES` in `configs/pins.env` is the pin that decides who is behind the proxy.** A
+  listed node runs `online-mode=false` and **refuses to deploy** when the proxy's forwarding
+  secret cannot be read — on purpose: an offline-mode backend with nothing signing its logins
+  admits any name a client claims. Rolling a node out of the list does *not* restore
+  `online-mode=true`; that edit is by hand (operations.md §5.11).
+- **Velocity's shipped default is `player-info-forwarding-mode = "NONE"`**, so "the proxy is up"
+  says nothing about whether it forwards identity. Grep the file: `sed -n "/^\[servers\]/,/^\[/p"
+  /srv/velocity/data/velocity.toml` and `grep -E '^(bind|online-mode|player-info-forwarding-mode)'`
+  on 205; a status ping answering proves only that a port is bound (spike-notes §21).
 - **authentik LDAP bind flow = the provider's `authorization_flow`**, not
   `authentication_flow` (see spike-notes §15).
 - authentik API calls need `Accept: application/json` or you get DRF's HTML page;

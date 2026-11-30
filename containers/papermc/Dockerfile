@@ -37,6 +37,8 @@ ADD --chmod=0644 --checksum=sha256:${PAPER_SHA256} \
 # instead of editing them, so the bundled jars would be in the image twice.
 COPY --chown=1000:1000 --from=plugins /opt/plugins /opt/plugins
 COPY --chown=1000:1000 containers/lib/plugin-seed.sh /opt/lib/plugin-seed.sh
+# The front-door converge (Velocity forwarding): same lib for every backend image.
+COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/papermc/entrypoint.sh /opt/entrypoint.sh
 # UBI minimal ships no uid 1000, so it can be claimed directly, and no
 # /usr/sbin/nologin either — hence /bin/false.

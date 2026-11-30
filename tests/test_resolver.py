@@ -200,6 +200,28 @@ def test_a_declared_dependency_is_never_added_again(monkeypatch):
     assert {d["slug"] for d in plugins[0]["deps"]} == {"viabackwards", "viarewind"}
 
 
+def test_a_dependency_whose_jar_name_is_taken_is_never_added_again(monkeypatch):
+    """FabricProxy-Lite requires fabric-api, and this fleet already ships fabric-api.jar built
+    from the GitHub release rather than the Modrinth project. Deduping on the upstream slug
+    alone does not recognise that, and the closure adds a second entry under the same
+    `install_as` — two manifest entries fighting over one jar name in /opt/bundled-mods."""
+    monkeypatch.setattr(rp, "fetch_json", _fetch({
+        "project/fabricproxy-lite/version": _fixture("modrinth_fabricproxy_lite.json"),
+        "project/P7dR8mSH": {"slug": "fabric-api", "title": "Fabric API"},
+        "repos/FabricMC/fabric-api/releases": _fixture("github_fabric.json"),
+    }))
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "c" * 64)
+    image = {"name": "fabric", "version": "26.3-0.20.1-p2", "plugins": [
+        {"name": "fabric-api", "slug": "FabricMC/fabric-api", "source": "github", "mc": ["26.3"],
+         "install_as": "fabric-api.jar"},
+        {"name": "FabricProxy-Lite", "slug": "fabricproxy-lite", "source": "modrinth",
+         "mc": ["26.3"], "install_as": "FabricProxy-Lite-2.12.0.jar"},
+    ]}
+    plugins = rp.resolve_manifest(image)
+    assert [p["install_as"] for p in plugins] == ["fabric-api.jar", "FabricProxy-Lite-2.12.0.jar"]
+    assert {d["slug"] for d in plugins[1]["deps"]} == {"fabric-api"}, "the dependency is still recorded"
+
+
 def test_modrinth_filters_by_loader_and_game_version(monkeypatch):
     fx = _fixture("modrinth_luckperms.json")
     monkeypatch.setattr(rp, "fetch_json", _fetch({"project/luckperms/version": fx}))
@@ -360,6 +382,66 @@ def test_modrinth_rejects_incompatible_upstream(monkeypatch):
     plugins = rp.resolve_manifest(image, problems)
     assert plugins == [seed], "an incompatible plugin must leave the manifest entry untouched"
     assert problems and "EssentialsX" in problems[0]
+
+
+def test_modrinth_picks_the_fabric_forwarding_mod_over_a_velocity_build(monkeypatch):
+    """FabricProxy-Lite is the mod that gives a Fabric node Velocity's modern forwarding, and
+    the same project name exists on the proxy side of the connection: a `velocity`-loader build
+    would sit in mods/ and load nothing."""
+    fx = _fixture("modrinth_fabricproxy_lite.json")
+    # The recorded response carries no velocity-loader build, so the decoy the loader filter has
+    # to reject is the newest entry with its loader swapped and a later date.
+    decoy = dict(fx[0], version_number="v9.9.9-velocity", loaders=["velocity"],
+                 date_published="2027-01-01T00:00:00Z")
+    monkeypatch.setattr(rp, "fetch_json", _fetch({
+        "project/fabricproxy-lite/version": [decoy] + fx,
+        # Upstream declares fabric-api a required dependency; the closure looks the project up.
+        "project/P7dR8mSH": {"slug": "fabric-api", "title": "Fabric API"},
+    }))
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "f" * 64)
+    seed = rp.Plugin(name="FabricProxy-Lite", slug="fabricproxy-lite", source="modrinth",
+                     install_as="FabricProxy-Lite-2.12.0.jar", mc=["26.3"])
+
+    resolved = rp.resolve_modrinth(seed, "26.3", "fabric")
+    assert resolved.version == "v2.12.0"
+    assert resolved.url.endswith("/FabricProxy-Lite-2.12.0.jar")
+    assert fx[0]["version_number"] == "v2.12.0" and "26.3" in fx[0]["game_versions"]
+
+
+def test_modrinth_picks_the_neoforge_forwarding_mod_and_refuses_the_next_mc_series(monkeypatch):
+    """Proxy Compatible Forge is the only forwarding mod for NeoForge, and its newest build
+    stops at MC 26.2. That ceiling is why the neoforge image's loader sits at 26.2.0.95, and
+    this is the resolver refusing a loader bumped past it."""
+    fx = _fixture("modrinth_proxy_compatible_forge.json")
+    # Same project, forge-only: the neoforge node must not pick it.
+    decoy = dict(fx[0], version_number="2.0.0-forge", loaders=["forge"],
+                 date_published="2027-01-01T00:00:00Z")
+    monkeypatch.setattr(rp, "fetch_json", _fetch({
+        "project/proxy-compatible-forge/version": [decoy] + fx,
+        # PCF's four optional upstream dependencies (all of them mods it can work without) are
+        # still looked up, because `_modrinth_deps` records their canonical slugs.
+        "project/Rq1qQAvX": {"slug": "cloth-config", "title": "Cloth Config API"},
+        "project/6a16628x": {"slug": "mod-menu", "title": "Mod Menu"},
+        "project/ghjoiQAl": {"slug": "forge-config-api-port", "title": "Forge Config API Port"},
+        "project/G1ckZuWK": {"slug": "neochat", "title": "NeoChat"},
+    }))
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "e" * 64)
+    seed = rp.Plugin(name="ProxyCompatibleForge", slug="proxy-compatible-forge",
+                     source="modrinth", install_as="proxy-compatible-forge-1.3.1.jar",
+                     mc=["26.2"])
+
+    resolved = rp.resolve_modrinth(seed, "26.2", "neoforge")
+    assert resolved.version == "1.3.1"
+    assert resolved.url.endswith("/proxy-compatible-forge-1.3.1.jar")
+    assert fx[0]["version_number"] == "1.3.1" and "26.2" in fx[0]["game_versions"]
+
+    with pytest.raises(rp.NoCandidate) as exc:
+        rp.resolve_modrinth(
+            rp.Plugin(name="ProxyCompatibleForge", slug="proxy-compatible-forge",
+                      source="modrinth", install_as="proxy-compatible-forge-1.3.1.jar",
+                      mc=["26.3"]),
+            "26.3", "neoforge")
+    assert "26.3" in str(exc.value) and "26.2" in str(exc.value)
 
 
 def test_manual_never_upgrades_but_reverifies(monkeypatch):

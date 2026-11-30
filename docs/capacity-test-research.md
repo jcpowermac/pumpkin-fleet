@@ -1,0 +1,176 @@
+# Capacity testing with simulated players — research, not yet a design
+
+Status: **parked**. Research done 2026-11-30; nothing chosen, nothing built. Other work comes first.
+To pick up: answer §7, then spike §8, then write the design in `docs/superpowers/specs/`.
+
+## 1. Intent
+
+Find out how many concurrent players a fleet node actually holds, by logging in a
+ladder of players — Fibonacci stages, up to 34 — and reading performance metrics off
+the server while they behave like players.
+
+Not a design doc: the biggest fork in the road (§7) is unanswered, and it changes
+which harness gets built.
+
+## 2. Fleet state when researched (2026-11-30) — re-check all of this
+
+| Fact | How it was checked |
+|---|---|
+| VMs 201–204 running, `cores: 4`, `memory: 4096` each | `ssh root@172.31.12.99 'qm config 203; qm list'` |
+| pve3 host: 16 cores, Ryzen 7 5825U, 58 G | `nproc; free -g` on pve3 |
+| **No game container is running on any node** — only `quay.io/cockpit/ws` | `sudo podman ps -a` on 10.10.10.54/.56 |
+| 201 (`lobby`) still holds pumpkin leftovers: `pumpkin.toml`, `libopanel_pumpkin.so` | `ls /srv/lobby/data` |
+| 203 (`vanilla`) has a Fabric world and `server.properties` | same |
+| `online-mode=true`, `white-list=true`, `max-players=20`, `view-distance=10`, `simulation-distance=10`, `enable-rcon=false` | `grep -Ei "online\|white-list\|max-players\|rcon" /srv/vanilla/data/server.properties` |
+| `/srv/<node>/data` is **not** on the `pool/mcdata/<node>` zvol yet — data-disk migration (§5.8 of operations.md) has not run | `findmnt \| grep mcdata` → empty |
+| No `java` and no `node` inside the game VMs | `command -v java node` |
+| PSI is available in-guest; cgroup v2 with `cpu.stat` is present | `cat /proc/pressure/cpu` on 10.10.10.56 |
+| `pvesh get /nodes/pve3/qemu/203/rrddata` returned **nothing** — VM metrics are not flowing; investigate before relying on host-side RRDDATA | `pvesh get ... --output-format json` |
+
+Laptop (where the load driver will run): Node v26.13.1, Python 3.11.8 (uv 0.8.17),
+podman 5.8.1, **Java 21 only** — SoulFire wants Java 25.
+
+The upside of "nothing is running": a capacity run is the first real workload on this
+fleet, so nothing real is at risk, and nothing has to be torn down first.
+
+## 3. Bots: the obvious tool does not work
+
+| Tool | Speaks our version (Java **26.3**, protocol **777**)? | Auth | Notes |
+|---|---|---|---|
+| **mineflayer** | **No.** Supports up to 1.21.11; [issue #4213](https://github.com/PrismarineJS/mineflayer/issues/4213) open since 2026-11-14. Forcing an old client through ViaVersion reports "problem inflating chunk". | MS / offline | Rules out the obvious "write a mineflayer script" answer. |
+| **SoulFire** ([soulfiremc.com](https://soulfiremc.com), AGPL-3.0, 627★) | **Yes — native 26.3 client.** `--bot-protocol-version "RELEASE\|777"` *is* 26.3. Also ships ViaFabricPlus for older/other targets. | MS / **offline** | Headless CLI, staged-load-test docs, HTTP/JSON + gRPC API, TypeScript and Python SDKs, Docker Compose. Best fit. Needs **Java 25**. |
+| posse-mc ([G0Osey99/posse-mc](https://github.com/G0Osey99/posse-mc)) | **Unknown.** Says "1.8.9 → latest", but verified only through **26.1**, and it builds on `prismarine-registry`/minecraft-data, whose `protocolVersions.json` last gained a 26.3 *snapshot* entry. | MS / offline | Node 22+ (laptop has it). Mineflayer-compatible API, fleet-optimised: 30 bots ≈ 42 MB heap / 529 MB RSS, 6.6% CPU/core vs mineflayer's 20.1% — the right shape for a swarm. Good fallback if it joins 26.3. |
+| BetterStressbots (Paper plugin, "1.21.x and 26.x") | Yes, but **server-side fake players** | n/a | Zero infra, no `online-mode` change. Skips auth/encryption/netty entirely, so it measures the tick loop only, not the network path. Cheapest possible probe; weakest "is this real" claim. |
+| IgniteTestTool | 1.21.4–1.21.11 only | — | Out of version range. Its [methodology](https://ignitedstudios.dev/guides/load-test-minecraft-server-with-bots) is the best write-up found and is worth copying (see §6). |
+| dodoflix/minecraft-stress-tester, PureGero/minecraft-stress-test, mc-gameplay-bench | unverified for 26.3 | offline mostly | Not chased; all predate or sidestep the 26.3 problem. |
+
+**Conclusion so far:** SoulFire is the only tool found that is documented to speak
+26.3 today, offline accounts included.
+
+Headless shape (from [CLI mode](https://soulfiremc.com/docs/start-here/cli-mode)):
+
+```sh
+java $SF_JVM_FLAGS -jar SoulFireCLI.jar \
+  --account-file accounts.txt --account-type OFFLINE \
+  --bot-address 10.10.10.54:25565 --bot-protocol-version "RELEASE|777" \
+  --bot-join-delay-min 1000 --bot-join-delay-max 3000 --start
+```
+
+`$SF_JVM_FLAGS` in the docs is `-Djava.awt.headless=true -Xmx2G -XX:+EnableDynamicAgentLoading`
+plus ZGC/compact-headers tuning — the same flag family `containers/papermc/entrypoint.sh` uses.
+
+## 4. Auth: bots cannot join the fleet as it is configured
+
+All nodes are `online-mode=true` and whitelisted. 34 licensed accounts are not a thing
+we will obtain, so the accepted shape is:
+
+- Run against a **disposable copy** with `online-mode=false`, firewalled / LAN-only —
+  an offline-mode server on a routable address lets anyone impersonate anyone.
+- `white-list=false` (or seed it with the bot names), `max-players` ≥ 40, and
+  `bukkit.yml settings.connection-throttle: -1` for the run — 34 joins from one IP is
+  otherwise throttled (4000 ms default) and reads as an attack to any anti-bot layer.
+- Put the bots in a LuckPerms group with normal-player permissions, so they walk the
+  same code paths as people.
+- Keep **one real account** in the run. A human joining alongside the bots is the
+  cheapest proof the harness is measuring something real, and it is the only way to
+  sanity-check the "real players" claim.
+
+Also true and easy to forget: an offline-mode copy is a different server in one
+respect — no Mojang session/key exchange — so it under-measures auth and encryption
+cost. At 34 players that is a rounding error, not a reason to build account automation.
+
+## 5. Metrics: mostly free, and no Prometheus needed
+
+TPS alone is a liar at our scale — it sits at 20 until the tick budget is already
+blown. **MSPT** (ms spent per tick, out of a 50 ms budget) is the number to chart,
+with TPS as the confirmation that MSPT has passed 50.
+
+| Signal | Source | Cost to get |
+|---|---|---|
+| TPS, **MSPT**, CPU, heap, disk | **spark** — `spark tps`, `spark health`, `spark profiler start/stop --save-to-file` | **nothing on Paper**: spark has been bundled since Paper 1.21 ([Paper#11093](https://github.com/PaperMC/Paper/pull/11093)), so `papermc` already has it. Needs the spark mod added to `fabric` / `neoforge` — a `containers/images.json` change through the sha-gated CI path. |
+| Tick time on demand, scripted | **RCON**: `enable-rcon=true` + password, poll `/spark tps`, `/mspt`, `/gc` | one property flip on the copy. RCON is vanilla, so it works on Paper, Fabric and NeoForge alike. Caveat: RCON runs on the main thread, so sample at ≥5 s, never in a tight loop. |
+| CPU pressure, throttling | in-guest `/proc/pressure/cpu` (PSI, **verified present**) and the container scope's `cpu.stat` (`nr_throttled`, `throttled_usec`) | read over ssh |
+| Container vs VM headroom | `podman stats`, cgroup `memory.current` vs the `Memory=4G` quadlet limit | read over ssh |
+| VM-level CPU/mem from outside | `pvesh get /nodes/pve3/qemu/<vmid>/rrddata` | currently **returns nothing** — fix or skip (§2) |
+| Join success, RTT, actual connected count | driver-side; the repo already has `scripts/mc-ping.py` for a status ping | reuse |
+
+What spark does **not** do: it has no Prometheus or CSV export
+([lucko/spark#473](https://github.com/lucko/spark/issues/473) still open). Reports go
+to the web viewer or a local `.sparkprofile`. So the sampled time series has to come
+from RCON + host-side reads, and spark stays what it is good at — the "why" (a
+profile, sorted by plugin, from the run that fell over).
+
+Also found: Minecraft 26.x has a built-in **Server Management Protocol**
+(`management-server-*` in `server.properties`, JSON-RPC over WebSocket, secret-authed).
+It covers players, allowlist, ops, settings and game rules — **not** tick/perf metrics.
+Not useful for this, noted so it doesn't get re-researched.
+
+## 6. Method (mine; the Ignited guide argues the same)
+
+- **Fibonacci ladder as cumulative connected players:** 1 → 2 → 3 → 5 → 8 → 13 → 21 → 34,
+  each stage held for a fixed observation window (order of minutes), not instant joins.
+- **A baseline with nobody online** first, so the delta is attributable.
+- **Record actual connected count at every stage**, not the requested count. SoulFire's
+  own load-test doc warns the requested number includes bots stuck reconnecting — that
+  is how a run looks fine while measuring nothing.
+- **A stop condition per stage** (MSPT over a limit, or disconnects), decided before the
+  run, and stop ramping once the workload itself gets unreliable.
+- **Idle bots lie.** A bot that joins and stands still costs an entity and some chunks.
+  Real load is walk + chat + menus + commands. At minimum a "mixed" profile; one run of
+  "N bots open the same menu" is what finds a plugin doing a DB read on the main thread.
+- **Bots parked at spawn never explore.** Chunk generation stays untested unless the
+  world is pre-generated or tested separately. Worth saying out loud in any report.
+- **Off-host driver.** SoulFire on the laptop (or a container elsewhere), never on pve3:
+  the load generator eating CPU from the same 16-core host pollutes the number being measured.
+- **Report shape:** stage, connected count, MSPT p50/p95, TPS, PSI/throttle counters,
+  heap floor, disconnect count, join time — plus a spark profile for the failing stage.
+  A heap's *floor* rising is the leak signal; its peaks are just a sawtooth.
+- Known limits of any bot test: one source IP, no rendering, no modded-client packets,
+  LAN network. Different hardware ⇒ comparison, not capacity.
+
+## 7. The open question (answer this first — it picks the harness)
+
+Which server is the subject?
+
+1. **Paper `lobby` only** — smallest useful thing; exercises the plugin set
+   (LuckPerms + Via*) and spark is already bundled. **My pick for the first run.**
+2. **Each of the four nodes** — answers "what does each hold", but needs spark in the
+   `fabric`/`neoforge` images (manifest change, CI gate, new `-pN`) and removes the
+   ViaVersion fallback, so bots must speak native 26.3.
+3. **Paper, `stable` vs `stable-next`** — a regression gate: same ladder, same world
+   copy, same seed, diff the MSPT curves. Biggest harness (repeatability, world pinning,
+   a verdict, a CI shape), and the most valuable over time.
+
+## 8. My standing calls, until overridden
+
+- Target a **disposable copy** (fresh world, or `zfs clone` of a `pool/mcdata/<node>`
+  snapshot into a scratch VM), never a live node. Cheap thanks to the host-owned data
+  zvol — note that migration has not run yet (§2), so on the current nodes the world is
+  still on the disposable OS disk.
+- **SoulFire + offline accounts**, Java 25 on the laptop, driver off-host.
+- Metrics = **RCON sampling + in-guest PSI/cgroup + spark for the "why"**. No Prometheus
+  or Grafana for a 34-player probe; a CSV and a chart in the report folder is enough.
+- Fibonacci means **cumulative 1,2,3,5,8,13,21,34** with held stages. If it meant "join
+  one bot every 1,1,2,3,5,8,13,21 s", the harness barely changes — the ramp script does.
+
+## 9. First spike, when picked up (throwaway, ~an hour)
+
+1. Bring up one Paper node (the existing `tasks/gameserver.py` path) with a fresh world,
+   `online-mode=false`, `white-list=false`, `max-players=40`, RCON on, throttle off —
+   firewalled.
+2. Install Java 25 on the laptop, download `SoulFireCLI.jar`, write 3 fake accounts,
+   `--bot-protocol-version "RELEASE|777"`, `--start`.
+   **This is the go/no-go**: does a bot actually join and *stay* joined on 26.3?
+3. Confirm `spark tps` answers over RCON and that a host-side PSI/cgroup read works
+   against the node while the bots sit there.
+4. If (2) fails, re-test posse-mc against the same server; if that fails too, the
+   honest fallback is BetterStressbots with its limits stated in the report.
+
+Only after that spike: write the design, then the plan.
+
+## 10. Re-verify before trusting this doc
+
+The version-support rows (§3) are the parts most likely to rot — mineflayer 26.3 may
+land any day, and SoulFire's support moves with releases. Re-check
+`qm config <vmid>`, `server.properties`, running containers and the data-zvol
+migration before acting on §2.

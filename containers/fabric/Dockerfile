@@ -64,6 +64,8 @@ COPY --chown=1000:1000 --from=install /opt/fabric /opt/fabric
 # seeds from there into /data/mods.
 COPY --chown=1000:1000 --from=plugins /opt/plugins /opt/bundled-mods
 COPY --chown=1000:1000 containers/lib/plugin-seed.sh /opt/lib/plugin-seed.sh
+# The front-door converge (Velocity forwarding): same lib for every backend image.
+COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/fabric/entrypoint.sh /opt/entrypoint.sh
 
 # UBI minimal ships no uid 1000, so it can be claimed directly, and no

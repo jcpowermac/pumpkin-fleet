@@ -1,0 +1,96 @@
+"""scripts/fleet/*.sh run against live pve3, so they get checks a `bash -n` cannot give.
+
+These scripts destroy VMs, import OS disks and write Ignition on the host. `shellcheck -x` is
+what catches `$(...)` inside a single-quoted remote probe, an unquoted variable in a `qm destroy`
+argument, or an assignment that silently became a command — the class of bug that only shows up
+as something being deleted on pve3.
+
+Three codes are excluded, and they are the fleet's design rather than sloppiness: every script
+here builds a remote script locally. SC2029 (a variable expands on the client inside ssh args),
+SC2016 (`${}` left unexpanded in single quotes, for envsubst filters and node-side probes) and
+SC2087 (an unquoted `<<EOF`, so the heredoc is expanded on the laptop before pve3 ever sees it).
+"""
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = sorted((REPO / "scripts" / "fleet").glob("*.sh"))
+
+# shellcheck ships as a dev dependency (`uv run shellcheck`) so CI runs the same check the
+# laptop does; the skip is only for a machine that never ran `uv sync --group dev`.
+needs_shellcheck = pytest.mark.skipif(
+    shutil.which("shellcheck") is None, reason="shellcheck not installed"
+)
+
+
+@needs_shellcheck
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_fleet_script_is_shellcheck_clean(script):
+    result = subprocess.run(
+        ["shellcheck", "-x", "-e", "SC2029,SC2016,SC2087", str(script)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, f"{script.name}:\n{result.stdout}"
+
+
+def test_the_proxy_script_refuses_a_vm_that_already_exists_and_never_destroys_one(tmp_path):
+    """`qm destroy 205 --purge` takes velocity.toml and the fleet's one forwarding secret with
+    the OS disk, so this script's refusal is the only thing between a typo and a secret rotation
+    across the fleet. A fake `ssh` runs the remote block locally against a fake `qm` that answers
+    `status` as if the VMID were already taken."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    fakes = {
+        "ssh": """#!/usr/bin/env bash
+printf 'ssh %s\\n' "$*" >> "$FAKE_CALL_LOG"
+for arg in "$@"; do
+  case "$arg" in
+    *pct*) echo "binddn secrettoken"; exit 0 ;;
+    bash) exec bash -s ;;
+  esac
+done
+exit 0
+""",
+        # `status` says the VMID exists — the case under test. Everything else is recorded, so
+        # the assertion below about `destroy` has something to look at.
+        "qm": """#!/usr/bin/env bash
+printf 'qm %s\\n' "$*" >> "$FAKE_CALL_LOG"
+if [ "$1" = status ]; then exit 0; fi
+exit 0
+""",
+        "scp": "#!/usr/bin/env bash\nexit 0\n",
+        "envsubst": "#!/usr/bin/env bash\ncat\n",
+        "butane": "#!/usr/bin/env bash\necho '{}'\n",
+    }
+    for name, body in fakes.items():
+        f = bin_dir / name
+        f.write_text(body)
+        f.chmod(0o755)
+
+    # HOME, not CORE_SSH_PUB_KEY_FILE: configs/pins.env assigns that variable from $HOME, and
+    # sourcing it overwrites whatever the caller passed.
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 test@laptop\n")
+    result = subprocess.run(
+        ["bash", "scripts/fleet/30-create-proxy.sh"],
+        cwd=REPO,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "FAKE_CALL_LOG": str(log),
+        },
+        capture_output=True,
+        text=True,
+    )
+    calls = log.read_text()
+    assert result.returncode != 0, f"it created a VM anyway:\n{result.stdout}{calls}"
+    assert "already exists" in result.stderr, result.stderr
+    assert "destroy" not in calls, f"the create script destroyed something:\n{calls}"

@@ -197,6 +197,33 @@ def test_a_downgrade_across_server_series_is_rejected():
     assert "promote" in errors[0].message
 
 
+def test_a_declared_downgrade_is_allowed_and_announced():
+    # NeoForge's loader is pinned to what Proxy Compatible Forge supports, so the version moves
+    # *backwards* on purpose and no revision bump describes it. The manifest says why; the gate
+    # listens, and CI prints the note so a green build cannot hide the move.
+    base = [_image(name="neoforge", version="26.3.0.115", args={"NEOFORGE_VERSION": "26.3.0.115"})]
+    head = [_image(name="neoforge", version="26.2.0.95-p1", args={"NEOFORGE_VERSION": "26.2.0.95"},
+                   downgrade="Proxy Compatible Forge covers Minecraft up to 26.2")]
+    assert _errors(base, head) == []
+    notes = ci_gate.declared_downgrades(base, head)
+    assert len(notes) == 1 and "26.3.0.115 -> 26.2.0.95-p1" in notes[0], notes
+
+
+def test_a_stale_downgrade_allowance_is_refused():
+    # An allowance that outlives its downgrade is how the next accidental revert gets through.
+    same = _image(version="26.3-258-p2", downgrade="no longer true")
+    errors = _errors([_image(version="26.3-258-p1")], [same])
+    assert [e.image for e in errors] == ["papermc"], errors
+    assert "delete the key" in errors[0].message
+
+
+def test_an_empty_downgrade_reason_is_not_a_declaration():
+    base = [_image(version="26.4-300-p1", args={"PAPER_VERSION": "26.4-300"})]
+    head = [_image(version="26.3-258-p2", downgrade="   ")]
+    errors = _errors(base, head)
+    assert errors and "declare the downgrade" in errors[0].message, errors
+
+
 def test_a_bare_series_downgrade_is_rejected():
     # velocity declares no plugins and carries no -pN: the same breach with nothing in the
     # version to compare but the series itself.

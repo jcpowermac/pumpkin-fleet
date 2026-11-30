@@ -28,12 +28,25 @@ cd "$ROOT"
 source configs/pins.env
 
 DRY_RUN=0
+ONLY=()
+ONLY_NEXT=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
-    *) echo "usage: ${0##*/} [--dry-run]" >&2; exit 2 ;;
+    --only=*) ONLY+=("${arg#--only=}") ;;
+    --only) ONLY_NEXT=1 ;;
+    *)
+      if ((ONLY_NEXT)); then
+        ONLY+=("$arg")
+        ONLY_NEXT=0
+      else
+        echo "usage: ${0##*/} [--dry-run] [--only <node>]..." >&2
+        exit 2
+      fi
+      ;;
   esac
 done
+((ONLY_NEXT)) && { echo "${0##*/}: --only needs a node name" >&2; exit 2; }
 
 NODES=(
   "${VMID_LOBBY}:lobby"
@@ -41,6 +54,30 @@ NODES=(
   "${VMID_VANILLA}:vanilla"
   "${VMID_NEOFORGE}:neoforge"
 )
+
+# `--only lobby` gives one node its world disk and leaves the others' attachments alone. An
+# unknown name is an error, never an empty run: this script's whole value is that it decides
+# every node before acting on any, and a run that decided nothing would look identical to one
+# that finished.
+if ((${#ONLY[@]})); then
+  selected=()
+  for want in "${ONLY[@]}"; do
+    matched=0
+    for entry in "${NODES[@]}"; do
+      IFS=: read -r _ name <<<"$entry"
+      if [ "$name" = "$want" ]; then
+        selected+=("$entry")
+        matched=1
+      fi
+    done
+    if (( ! matched )); then
+      echo "${0##*/}: no node named '$want' (this fleet: lobby plugins vanilla neoforge)" >&2
+      exit 2
+    fi
+  done
+  NODES=("${selected[@]}")
+  echo "only: ${NODES[*]}"
+fi
 
 actions=()
 for entry in "${NODES[@]}"; do
