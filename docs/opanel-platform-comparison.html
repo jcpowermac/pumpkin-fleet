@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OPanel server-platform comparison — Fabric proposal</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; color: #222; line-height: 1.5; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 2px solid #ddd; padding-bottom: .3rem; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .9rem; }
+  th, td { border: 1px solid #ccc; padding: .5rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f2f2f2; }
+  tr:nth-child(even) { background: #fafafa; }
+  .ok { color: #147a3d; font-weight: 600; } .warn { color: #a3610a; font-weight: 600; } .bad { color: #b3261e; font-weight: 600; }
+  .note { background: #fff8e1; border-left: 4px solid #e6a700; padding: .6rem .9rem; margin: 1rem 0; font-size: .92rem; }
+  code { background: #f2f2f2; padding: .1rem .3rem; border-radius: 3px; font-size: .85em; }
+  footer { margin-top: 2.5rem; font-size: .8rem; color: #666; border-top: 1px solid #ddd; padding-top: .5rem; }
+</style>
+</head>
+<body>
+
+<h1>OPanel server-platform comparison — “use Fabric” proposal</h1>
+<p><strong>Context:</strong> we are abandoning Pumpkin (reported too buggy) and we have been told to use <strong>Fabric</strong>.
+This document compares every server platform OPanel officially supports against our fleet so we can review the Fabric proposal with full information.</p>
+
+<h2>1. Our fleet (spec in <code>docs/plan.md</code>)</h2>
+<table>
+  <tr><th>Node</th><th>VM / IP</th><th>Specified workload</th></tr>
+  <tr><td>lobby</td><td>201 / 10.10.10.54</td><td>Pumpkin + OPanel</td></tr>
+  <tr><td>plugins</td><td>202 / 10.10.10.55</td><td>“Pumpkin / Paper-patched” + OPanel — spec wording; the repo currently deploys the Paper 26.3-258 image here</td></tr>
+  <tr><td>vanilla</td><td>203 / 10.10.10.56</td><td>Pumpkin vanilla + OPanel</td></tr>
+  <tr><td>neoforge</td><td>204 / 10.10.10.57</td><td>NeoForge + OPanel mod + NeoForge Connector, <code>-Xms4g -Xmx4g</code></td></tr>
+</table>
+<p>Plus Velocity fronting all four (existing LXC 101, re-IP’d to .52; 205 is a forward VMID allocation in <code>pins.env</code>) and authentik (LXC 150) for OIDC.
+<strong>Fleet is pinned to the MC 26.3 line</strong> (<code>containers/images.json</code>): Pumpkin <code>0.2.2-26.3</code>, Paper <code>26.3-258</code>, NeoForge <code>26.3.0.115</code>, OPanel <code>2.2.11</code>.
+Game VMs are 4&nbsp;GiB (204: 6&nbsp;GiB planned, currently created with 4096) and the podman memory cap is 4&nbsp;g / 2&nbsp;G server heap for 201–203 — <span class="warn">a 4&nbsp;G JVM heap plus a 4&nbsp;g container cap does not fit a 4&nbsp;GiB VM</span>.</p>
+
+<h2>2. Platforms OPanel officially supports</h2>
+<p>OPanel (opanel-mc/opanel, GPL-3.0) ships as a server-side plugin/mod. README: “run on <strong>Paper, Leaves, Folia, Fabric, Forge, NeoForge</strong> and even <strong>Pumpkin</strong> servers.”
+The build registry (<code>platform-modules.json</code>, checked 2026-11-25) has versioned targets for four families: <code>fabric</code>, <code>forge</code>, <code>neoforge</code>, <code>paper</code> — Folia target IDs (e.g. <code>folia-26.1.2</code>) are registered under the <code>paper</code> family and build with the <code>paper-helper</code> module. Pumpkin is <em>not</em> in that registry: it ships as a separate Rust/Cargo standalone build.</p>
+
+<table>
+  <tr><th>Platform</th><th>Newest OPanel target (registry)</th><th>Install form</th><th>Known OPanel caveats (from OPanel docs)</th></tr>
+  <tr><td><strong>Fabric</strong></td><td>fabric-26.1 — note it uses <code>fabric-helper-unmapped</code>, a helper variant no other Fabric target uses (unexplained in OPanel docs; <em>verify before pinning</em>)</td><td>Mod jar (Fabric mod)</td><td><span class="warn">“You must stop the server before deleting or editing the config file”</span> (OPanel FAQ item 2; other platforms need only a restart)</td></tr>
+  <tr><td>Forge</td><td>forge-26.3 (newest of all targets)</td><td>Mod jar (Forge mod)</td><td>—</td></tr>
+  <tr><td><strong>NeoForge</strong></td><td class="warn">neoforge-1.21.5 only</td><td>Mod jar (NeoForge mod)</td><td><span class="bad">NeoForge 1.21.9+ support “suspended for now”</span> (FML classloader refactor broke static-resource loading)</td></tr>
+  <tr><td>Paper</td><td>paper-26.1</td><td>Plugin jar</td><td>—</td></tr>
+  <tr><td><strong>Folia</strong></td><td>folia-26.1.2 (shares <code>paper-helper</code>)</td><td>Plugin jar (Paper API, Folia build)</td><td>Folia loads only <code>folia-supported: true</code> plugins by default (configurable)</td></tr>
+  <tr><td>Leaves</td><td>Listed in README; no dedicated registry target shown</td><td>Plugin jar</td><td>—</td></tr>
+  <tr><td>Pumpkin (abandoned)</td><td>Standalone Rust build (pumpkin-26.3); native cdylib in-process</td><td>Native plugin (no JVM)</td><td>Reported too buggy for us</td></tr>
+</table>
+
+<div class="note"><strong>Version notation:</strong> Minecraft moved to calendar versioning — <strong>26.x</strong> is the current line (our fleet’s line), <strong>1.21.x</strong> the previous one. OPanel target IDs use the Minecraft version they target.</div>
+
+<div class="note"><strong>Version-gap warning (affects every platform, not just Fabric):</strong> the fleet is pinned to the MC <strong>26.3</strong> line, but the registry’s newest targets are: Forge <strong>26.3</strong>, Folia <strong>26.1.2</strong>, Paper <strong>26.1</strong>, Fabric <strong>26.1</strong>, NeoForge <strong>1.21.5</strong>.
+<span class="bad">The only platform with a 26.3 OPanel target is Forge.</span> Concretely: <span class="bad">the already-pinned NeoForge 26.3.0.115 node has no matching OPanel target today</span> (and NeoForge 1.21.9+ support is “suspended” per OPanel FAQ), and the plugins node’s Paper 26.3-258 has no <code>paper-26.3</code> target either. Either an OPanel release lands 26.3 targets, or we re-pin the fleet’s MC line down (26.1/1.21.x) — that decision gates everything else. OPanel also has no texture-version fallback (missing bundled version → texture loading returns <code>null</code>).</div>
+
+<h2>3. Platform traits that matter to this fleet</h2>
+<table>
+  <tr><th>Platform</th><th>Plain-vanilla clients can join?</th><th>Velocity integration</th><th>Plugin/mod ecosystem</th><th>Runtime</th></tr>
+  <tr><td><strong>Fabric</strong></td><td><span class="ok">Yes</span> — as long as no installed server mod requires the client to load it (mods declare <code>"environment": "server"|"client"|"both"</code> in <code>fabric.mod.json</code>; <code>both</code> mods need a matching client mod). Pure client mods (shaders/Iris) never affect joinability.</td><td><span class="ok">Yes</span> — via the <code>fabric-proxy-protocol</code> mod (BungeeCord sub-protocol, what Velocity speaks). <em>Verify the mod supports the 26.x line.</em></td><td>Fabric mod ecosystem. Bukkit/Paper plugins need a Fabric port; not 1:1.</td><td>JVM + mod loader</td></tr>
+  <tr><td>Paper / Leaves</td><td><span class="ok">Yes</span></td><td><span class="ok">Yes</span> — built-in Paper bungee plugin (<code>bungeecord: true</code>), no extra mod.</td><td>Largest plugin ecosystem (Bukkit/Paper).</td><td>JVM</td></tr>
+  <tr><td>Folia</td><td><span class="ok">Yes</span></td><td><span class="ok">Yes</span> — inherits Paper’s bungee plugin (BungeeCord protocol works per upstream; proxy-coop features need Folia-aware plugins).</td><td>Upstream Folia refuses to load plugins without <code>folia-supported: true</code>; several Paper APIs broken (scoreboard, <code>Entity#teleport</code>, portal/respawn/login APIs).</td><td>JVM, regionized multithreading</td></tr>
+  <tr><td>NeoForge / Forge</td><td><span class="bad">No</span> — clients need the matching mods.</td><td><span class="ok">Yes</span> — via a connector mod (our spec already uses a “NeoForge Connector”).</td><td>Mod ecosystem (client mods typical).</td><td>JVM, heavier than Paper</td></tr>
+  <tr><td>Pumpkin</td><td><span class="ok">Yes</span></td><td><span class="ok">Yes</span> — vanilla protocol.</td><td>Own (small) ecosystem; OPanel ships native for it.</td><td>Rust, no JVM, lightest</td></tr>
+</table>
+
+<h2>4. The Fabric proposal, node by node</h2>
+<table>
+  <tr><th>Node</th><th>On Fabric?</th><th>Assessment</th></tr>
+  <tr><td>lobby (201)</td><td><span class="ok">Workable, conditional</span></td><td>Fabric server + OPanel fabric target + <code>fabric-proxy-protocol</code> for Velocity. Vanilla clients fine as long as no server mod requires client mods. <span class="warn">Blocked until OPanel ships a <code>fabric-26.3</code> target</span> (or the fleet re-pins down).</td></tr>
+  <tr><td>plugins (202)</td><td class="warn">The real risk</td><td>This node exists to run the feature plugins. On Fabric, <span class="warn">every plugin must have a Fabric port or a Fabric-native equivalent</span> — the Bukkit ecosystem does not carry over. Note the repo <em>already</em> deploys Paper (<code>papermc 26.3-258</code>) on this node, so “switch plugins to Paper” is the zero-risk fallback, not a leap. The feature list is not yet pinned, so this is an open design decision, not a known blocker.</td></tr>
+  <tr><td>vanilla (203)</td><td><span class="ok">Workable, conditional</span></td><td>A “vanilla” node on Fabric is still vanilla to clients (server-only mods). Slightly heavier than Pumpkin was; acceptable. Same <code>fabric-26.3</code>-target condition as lobby.</td></tr>
+  <tr><td>neoforge (204)</td><td class="warn">Only if mod set is Fabric-compatible</td><td>If “use Fabric” means <em>all four nodes</em>, the NeoForge node becomes a Fabric node — and the chosen mod pack must run on Fabric. Many NeoForge mods have no Fabric port. If the mod set is fixed first, this may be the deciding constraint. (As it stands, its pinned NeoForge 26.3.0.115 + OPanel combination is already broken — see §2 note.)</td></tr>
+</table>
+
+<div class="note"><strong>RAM:</strong> all four nodes become JVM-based. VMs 201–203 are 4&nbsp;GiB with a 4&nbsp;g podman cap and 2&nbsp;G server heap — workable for lobby/vanilla, but if a node needs the NeoForge node’s 4&nbsp;G heap, the VM (not just the container cap) must grow; 4&nbsp;G heap + JVM overhead does not fit in 4&nbsp;GiB.</div>
+
+<h2>5. Bottom line</h2>
+<ul>
+  <li>OPanel <strong>does support Fabric</strong> — but its newest Fabric target is <code>fabric-26.1</code> (an “unmapped” helper variant), while <strong>the fleet is pinned to MC 26.3</strong>. As of 2026-11-25, <span class="bad">Fabric works for lobby/vanilla only if OPanel ships a <code>fabric-26.3</code> target or we re-pin the fleet down</span> to a version OPanel covers (26.1 / 1.21.x).</li>
+  <li>Given that, Fabric is a <strong>reasonable direction for lobby + vanilla</strong>, and fine for plugins <em>if</em> the planned features have Fabric ports — that list must be checked feature-by-feature. Paper (already deployed on the plugins node) is the safe fallback for any node where Fabric fails.</li>
+  <li>Fabric is <strong>risky as a blanket replacement including the NeoForge node</strong> unless the mod pack is Fabric-compatible.</li>
+  <li>The biggest gotcha is platform-independent: <span class="bad">OPanel’s registry has no 26.3 target for Fabric, Paper, Folia, or NeoForge</span> (only Forge has 26.3). Either wait for/verify an OPanel 26.3 release or re-pin the MC line — this decides the whole proposal. Also: OPanel is a <em>single-server</em> panel (no Velocity-wide management).</li>
+</ul>
+
+<h2>Open items to verify before committing</h2>
+<ol>
+  <li><strong>Version decision:</strong> confirm the client line (repo is pinned to 26.3) and check whether OPanel will ship 26.3 targets for Fabric/Paper/NeoForge; if not, decide on re-pinning the fleet down (26.1 / 1.21.x).</li>
+  <li>Feature/mod list for the plugins node → check Fabric availability per feature.</li>
+  <li>Mod set for the (ex-)NeoForge node → Fabric-compat check; or keep that node on NeoForge, which requires an OPanel target for NeoForge 26.3 (none exists as of 2026-11-25; support is “suspended” beyond 1.21.5).</li>
+  <li>OPanel <strong>feature parity</strong> on the chosen target (not just OIDC — the panel’s core: terminal, file manager, save manager, plugin manager) vs. the 2.2.11 Pumpkin build we have pinned.</li>
+  <li>Client-side prerequisites for the modded node: which mods players must install, and whether <code>fabric-proxy-protocol</code> + Fabric API work on the 26.x line (needed for Velocity).</li>
+  <li><strong>Fallback/abort path:</strong> per-node fallback if Fabric fails (plugins node: Paper, already pinned; others: decide — re-pin Pumpkin or Paper), and who owns the final decision.</li>
+  <li>Spike: one test VM running Fabric + OPanel + fabric-proxy-protocol behind our Velocity, vanilla client join, authentik login.</li>
+</ol>
+
+<footer>
+Sources: opanel-mc/opanel README + <code>platform-modules.json</code> (checked via raw GitHub today), OPanel FAQ (opanel.cn/en/docs/faq), BUILDING.md,
+PaperMC/Folia README, SpigotMC thread 614558 (BungeeCord compatibility with Folia), fleet spec in <code>docs/plan.md</code>.
+Generated 2026-11-25 for review of the “use Fabric” proposal.
+</footer>
+
+</body>
+</html>

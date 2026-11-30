@@ -144,6 +144,9 @@ Notes:
 
 ## Bumping a server
 
+   **A version tag names the image's bytes, not just the server.** When only the Dockerfile or an
+   entrypoint changed, the server version is still right and the tag is still taken: carry the
+   `-pN` revision (`velocity 4.3.1-45` -> `4.3.1-45-p1`) so CI builds a tag ghcr has never had.
 1. Edit the version and sha256 in `images.json`. Only fabric's *server* args carry no sha256
    (the installer resolves the tree); its `plugins` entries carry one each, so a hand-bumped
    plugin version there without its new sha256 fails the build, not the deploy. A changed
@@ -172,6 +175,12 @@ Notes:
    that moves `version`/`NEOFORGE_VERSION`/`NEOFORGE_SHA256` and PCF's `url`/`version`/`sha256`/`mc`
    together, and the test that refuses a loader bump without a PCF bump is
    `tests/test_manifest.py::test_plugins_declare_mc_for_their_image`.
+   A **declared downgrade** is the one version move that goes backwards, and the manifest has to
+   say so out loud: `"downgrade": "<why>"` next to the version. `scripts/ci_gate.py` refuses
+   every other backwards move (rollback is promote-only), accepts this one, and prints
+   `note: neoforge: 26.3.0.115 -> 26.2.0.95-p1 (declared downgrade: …)` on every CI run, because
+   a green build must not hide a server going back. `neoforge` carries one: its loader is pinned
+   to `26.2.0.95` because PCF covers MC 26.2. The key is refused once it stops being true.
 5. **Seeding a channel costs no build.** An image whose entry never changes (`velocity`,
    `neoforge`) gets its `stable` by dispatching `image` + the digest of its published version
    tag: `promote.sh` accepts a digest matching any published tag, so this is a retag, not a

@@ -74,6 +74,30 @@ done
 grep -q 'ldap_default_bind_dn = cn=,ou=users' "$REPO/build/nodes/lobby.butane" \
   || fail "--render-only leaked a bind credential into the render"
 
+# `--only` rebuilds one node and leaves the rest alone — which is what a fleet with a lost VM
+# needs, and what it must not silently become: a run that created nothing. Separate tree, so
+# build/nodes/ keeps holding the four-node render the checks above read.
+alt2=$work/only; mkdir -p "$alt2/scripts/fleet" "$alt2/configs" "$alt2/templates"
+cp "$CREATE" "$alt2/scripts/fleet/20-create-nodes.sh"
+cp "$REPO/templates/fleet.ign.butane" "$alt2/templates/"
+cp "$REPO/configs/pins.env" "$alt2/configs/pins.env"
+out3=$(HOME="$home" PATH="$bin:$PATH" bash "$alt2/scripts/fleet/20-create-nodes.sh" --render-only --only lobby 2>&1); code3=$?
+[ "$code3" -eq 0 ] || fail "--only lobby --render-only exited $code3: $out3"
+case "$out3" in *"only: 201:lobby:"*) ;; *) fail "--only did not say what it selected: $out3" ;; esac
+if [ "$(ls "$alt2/build/nodes/" | wc -l | tr -d ' ')" != "2" ]; then
+  fail "--only lobby rendered more than lobby: $(ls "$alt2/build/nodes/")"
+fi
+[ -s "$alt2/build/nodes/lobby.ign" ] || fail "--only lobby rendered no ignition"
+[ -s "$work/calls.log" ] && fail "the --only render contacted pve3: $(cat "$work/calls.log")"
+
+# A typo in the filter must not be a green run that rebuilt nothing.
+out4=$(HOME="$home" PATH="$bin:$PATH" bash "$alt2/scripts/fleet/20-create-nodes.sh" --render-only --only lobbyy 2>&1); code4=$?
+[ "$code4" -ne 0 ] || fail "--only lobbyy exited 0 without selecting any node"
+case "$out4" in *lobbyy*) ;; *) fail "the --only failure did not name the value: $out4" ;; esac
+out5=$(HOME="$home" PATH="$bin:$PATH" bash "$REPO/scripts/fleet/15-ensure-data-disks.sh" --dry-run --only lobbyy 2>&1); code5=$?
+[ "$code5" -ne 0 ] || fail "15-ensure-data-disks.sh --only lobbyy exited 0"
+case "$out5" in *lobbyy*) ;; *) fail "the disk script's --only failure did not name the value: $out5" ;; esac
+
 # A typo in CANARY_NODE must not be a green run that quietly leaves every node on the promoted
 # channel with nothing following the canary build. Run the same script against a pins copy whose
 # CANARY_NODE matches no node name (separate tree: the script sources configs/pins.env by path).

@@ -428,8 +428,8 @@ sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing 
 | `scripts/promote.sh` (env `PREFIX IMAGE DIGEST [TARGET_TAG]`) | laptop/CI | moves a channel tag to a digest ghcr already serves |
 | `scripts/render_quadlet.py` | laptop | generates the quadlet, mount, verify and reboot units |
 | `scripts/fleet/10-make-template.sh` | laptop | builds the golden reference VM |
-| `scripts/fleet/15-ensure-data-disks.sh [--dry-run]` | laptop | creates missing `pool/mcdata/<node>` zvols, attaches `scsi1` |
-| `scripts/fleet/20-create-nodes.sh [--render-only]` | laptop | (re)creates the four game VMs with per-node Ignition |
+| `scripts/fleet/15-ensure-data-disks.sh [--dry-run] [--only <node>]` | laptop | creates missing `pool/mcdata/<node>` zvols, attaches `scsi1` |
+| `scripts/fleet/20-create-nodes.sh [--render-only] [--only <node>]` | laptop | (re)creates the game VMs with per-node Ignition; `--only lobby` touches nothing else |
 | `scripts/fleet/25-migrate-data.sh [--dry-run] <node>` | **on the node, as root** | moves an existing world onto the zvol, verified |
 | `scripts/fleet/30-create-proxy.sh [--render-only]` | laptop | create VM 205 (`velocity`) with the fleet Ignition; **refuses** if the VMID exists |
 | `scripts/fleet/mount.py` | imported | by-id device resolution, `needs_format`, the `.mount` unit |

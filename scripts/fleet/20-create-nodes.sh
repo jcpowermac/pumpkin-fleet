@@ -54,12 +54,25 @@ cd "$ROOT"
 set -a; source configs/pins.env; set +a
 
 RENDER_ONLY=0
+ONLY=()
+ONLY_NEXT=0
 for arg in "$@"; do
   case "$arg" in
     --render-only) RENDER_ONLY=1 ;;
-    *) echo "usage: ${0##*/} [--render-only]" >&2; exit 2 ;;
+    --only=*) ONLY+=("${arg#--only=}") ;;
+    --only) ONLY_NEXT=1 ;;
+    *)
+      if ((ONLY_NEXT)); then
+        ONLY+=("$arg")
+        ONLY_NEXT=0
+      else
+        echo "usage: ${0##*/} [--render-only] [--only <node>]..." >&2
+        exit 2
+      fi
+      ;;
   esac
 done
+((ONLY_NEXT)) && { echo "${0##*/}: --only needs a node name" >&2; exit 2; }
 
 SSHKEY="$(cat "$CORE_SSH_PUB_KEY_FILE")"
 command -v butane >/dev/null || { echo "butane not found" >&2; exit 1; }
@@ -95,6 +108,31 @@ for entry in "${NODES[@]}"; do
 done
 [[ -n "${canary_matched:-}" ]] \
   || { echo "CANARY_NODE=$CANARY_NODE matches no node in this list (lobby plugins vanilla neoforge)" >&2; exit 1; }
+
+# `--only lobby` rebuilds one node and leaves the others alone. Checked after the CANARY_NODE
+# guard on purpose: that guard reads the whole fleet, so a subset run neither weakens it nor
+# fails for a canary it deliberately did not name. An unknown name is an error and never an
+# empty run — a fleet script that exits 0 having selected nothing is how a node silently never
+# gets rebuilt.
+if ((${#ONLY[@]})); then
+  selected=()
+  for want in "${ONLY[@]}"; do
+    matched=0
+    for entry in "${NODES[@]}"; do
+      IFS=: read -r _ name _ <<<"$entry"
+      if [ "$name" = "$want" ]; then
+        selected+=("$entry")
+        matched=1
+      fi
+    done
+    if (( ! matched )); then
+      echo "${0##*/}: no node named '$want' (this fleet: lobby plugins vanilla neoforge)" >&2
+      exit 2
+    fi
+  done
+  NODES=("${selected[@]}")
+  echo "only: ${NODES[*]}"
+fi
 
 # The decision pass: is every world already on its host-owned zvol? Read-only (`qm status`,
 # `qm config`, and one node-side probe) and every node decided before any VM is touched — a
@@ -233,6 +271,8 @@ else
   # until the next full run (the pre-flight above refuses until then). A re-run also refuses
   # until step 5's deploy has mounted the volume on every rebuilt node — that mount is the
   # proof the pre-flight asks for, and a node still booting cannot give it.
-  bash "$ROOT/scripts/fleet/15-ensure-data-disks.sh"
+  ensure_args=()
+  for want in ${ONLY[@]+"${ONLY[@]}"}; do ensure_args+=("--only=$want"); done
+  bash "$ROOT/scripts/fleet/15-ensure-data-disks.sh" ${ensure_args[@]+"${ensure_args[@]}"}
   echo "OK: ${#NODES[@]} nodes created; each rebases on first boot (~5-10 min)"
 fi

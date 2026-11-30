@@ -140,16 +140,54 @@ def gate(base: list[dict], head: list[dict]) -> list[GateError]:
         # (`26.3-258-p2` -> `26.3-258`, the plain revert of the commit that introduced plugins)
         # re-pushes the bare tag ghcr served before it.
         head_key, base_key = version_sort_key(version), version_sort_key(previous_version)
-        if (version != previous_version and not missing_revision
-                and head_key and base_key and head_key < base_key):
+        # `not missing_revision` as before: an image that ships plugins with no -pN has already
+        # been reported for that, and a second complaint about the same edit is noise.
+        backwards = bool(
+            version != previous_version and not missing_revision
+            and head_key and base_key and head_key < base_key
+        )
+        # A downgrade that is a decision rather than a revert: pinning a loader to what its
+        # forwarding mod supports (`neoforge` 26.2.0.95, because Proxy Compatible Forge covers
+        # Minecraft up to 26.2) publishes a lower server version that was never published, so
+        # no revision bump describes it. The manifest is the only place that decision can be
+        # written down, so it is required to be written down: `"downgrade": "<why>"`, non-empty.
+        reason = (image.get("downgrade") or "").strip()
+        if backwards and not reason:
             errors.append(GateError(
                 name,
                 f"{name}:{version} reverts to an already-published revision of "
                 f"{name}:{previous_version}. Rollback is promote-only — run scripts/promote.sh "
                 f"with the older digest; to merge the reverted content, re-land it as "
-                f"{bump_revision(previous_version)}",
+                f"{bump_revision(previous_version)}, or declare the downgrade: \"downgrade\": "
+                "\"<why this version is lower on purpose>\"",
+            ))
+        elif reason and version != previous_version and not backwards:
+            # An allowance outliving its downgrade would let the next accidental revert through.
+        # A manifest compared against itself (a re-run, an annotation-only edit) is not that
+        # case: nothing is being published, so nothing is stale.
+            errors.append(GateError(
+                name,
+                f"{name} declares a downgrade reason but {name}:{version} does not go below the "
+                f"published {name}:{previous_version} — delete the key",
             ))
     return errors
+
+
+def declared_downgrades(base: list[dict], head: list[dict]) -> list[str]:
+    """The downgrades the manifest declares, as lines for CI to print: a human reading a green
+    build should see that a server version moved backwards and why."""
+    built = {i["name"]: i for i in base}
+    lines = []
+    for image in head:
+        reason = (image.get("downgrade") or "").strip()
+        previous = built.get(image["name"])
+        if not reason or previous is None:
+            continue
+        lines.append(
+            f"{image['name']}: {previous.get('version')} -> {image.get('version')} "
+            f"(declared downgrade: {reason})"
+        )
+    return lines
 
 
 def changed(base: list[dict], head: list[dict], force: str | None = None) -> list[dict]:
@@ -178,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
     base = json.loads(args.base.read_text())
     head = json.loads(args.head.read_text())
     errors = gate(base, head)
+    for line in declared_downgrades(base, head):
+        print(f"note: {line}", file=sys.stderr)
     if args.force_image and args.force_image not in {i["name"] for i in head}:
         errors.append(GateError(args.force_image, "not an image in the manifest — a forced dispatch name is a typo"))
     for error in errors:
