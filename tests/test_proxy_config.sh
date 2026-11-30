@@ -108,10 +108,10 @@ before=$work/no-secret
 mk_backend "$before"
 before_snap=$work/no-secret.snap
 snapshot "$before" > "$before_snap"
-( set -eu; unset VELOCITY_SECRET; converge_backend_frontdoor "$before" )
+( set -eu; unset VELOCITY_SECRET; converge_backend_frontdoor "$before" config/paper-global.yml )
 snapshot "$before" > "$work/no-secret.after"
 same_file "$before_snap" "$work/no-secret.after" "no_secret: an unproxied node's config was rewritten"
-( set -eu; VELOCITY_SECRET=; converge_backend_frontdoor "$before" )
+( set -eu; VELOCITY_SECRET=; converge_backend_frontdoor "$before" config/paper-global.yml )
 snapshot "$before" > "$work/no-secret.after2"
 same_file "$before_snap" "$work/no-secret.after2" "empty_secret: an unproxied node's config was rewritten"
 
@@ -120,7 +120,7 @@ PROXY_ONLINE_MODE=true
 export PROXY_ONLINE_MODE
 be=$work/backend
 mk_backend "$be"
-( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" )
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" config/paper-global.yml )
 
 has "$be/server.properties" 'online-mode=false' "frontdoor_online_mode: server.properties still authenticates players itself"
 has "$be/server.properties" 'motd=hi' "frontdoor_online_mode: a key the fleet does not own was lost"
@@ -149,24 +149,80 @@ done
 quoted=$work/pcf-quoted
 mkdir -p "$quoted/config"
 printf '"forwarding.enabled" = true\n"forwarding.mode" = "MODERN"\n"forwarding.secret" = ""\n' > "$quoted/config/proxy-compatible-forge.toml"
-( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$quoted" )
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$quoted" config/proxy-compatible-forge.toml )
 has "$quoted/config/proxy-compatible-forge.toml" "\"forwarding.secret\" = \"$BE_SECRET\"" "pcf_secret_quoted: the quoted dotted key form did not converge"
 has "$quoted/config/proxy-compatible-forge.toml" '"forwarding.mode" = "MODERN"' "pcf_secret_quoted: a key the fleet does not own was lost"
 
 # A volume that has never saved has no config files; creating them is the parse-error trap the
-# game entrypoints document, so only server.properties may appear.
+# game entrypoints document, so only server.properties may appear — and on that first boot the
+# file that would carry the secret is not there to carry it, so online-mode stays TRUE.
 empty=$work/empty-volume
 mkdir -p "$empty"
-( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$empty" )
-has "$empty/server.properties" 'online-mode=false' "empty_volume: server.properties was not created for a first boot"
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$empty" config/paper-global.yml ) 2>"$empty.err"
+has "$empty/server.properties" 'online-mode=true' "empty_volume: a first boot flipped online-mode false with no forwarding configured"
+has "$empty.err" 'does not exist yet' "empty_volume: the safe first boot happened silently"
 if [ -e "$empty/config" ] || [ -e "$empty/spigot.yml" ]; then
   fail "empty_volume: a config file the server has not generated yet was pre-created"
 fi
 
+# Forgetting the owned-config argument is a bug in an entrypoint, and guessing here would guess
+# in the unsafe direction.
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$work/empty-volume" ) 2>"$work/noarg.err" \
+  && fail "missing_arg: a converge with no owned-config argument was accepted"
+has "$work/noarg.err" 'config path is required' "missing_arg: the refusal said nothing useful"
+
+# proxy_warmup: the first boot's other half. Start the server, stop it as soon as it has
+# written its own config, and exit 75 so Restart=always brings it back converged.
+wu=$work/warmup
+mkdir -p "$wu/config"
+printf 'online-mode=true\n' > "$wu/server.properties"
+cat > "$wu/fake-server" <<FS
+#!/bin/sh
+# A server that takes a moment and then writes the config the fleet cannot write for it.
+: > "$wu/started"
+sleep 2
+printf 'proxies:\n  velocity:\n    enabled: false\n    secret: \\x27\\x27\n' > "$wu/config/paper-global.yml"
+sleep 30
+FS
+chmod +x "$wu/fake-server"
+( set -eu; VELOCITY_SECRET=$BE_SECRET SERVER_WARMUP_TIMEOUT=60 proxy_warmup "$wu" config/paper-global.yml "$wu/fake-server" ) 2>"$wu.err"
+rc=$?
+[ "$rc" = 75 ] || fail "warmup: expected exit 75 to hand the container to its restart policy, got $rc"
+if [ ! -e "$wu/started" ]; then
+  fail "warmup: the server was never started"
+fi
+if pgrep -f "$wu/fake-server" >/dev/null 2>&1; then
+  fail "warmup: the warm-up server is still running after the restart"
+fi
+# And the next boot really does converge: the file now exists, so the same converge that
+# declined to flip online-mode now sets it false and puts the secret in Paper's file.
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$wu" config/paper-global.yml )
+has "$wu/server.properties" 'online-mode=false' "warmup: the second boot did not close the front door"
+has "$wu/config/paper-global.yml" "secret: '$BE_SECRET'" "warmup: the second boot did not write the secret"
+
+# No secret, no warm-up: an unproxied node boots exactly once, as it did before this existed.
+wu2=$work/warmup-unproxied
+mkdir -p "$wu2/config"
+( set -eu; unset VELOCITY_SECRET; proxy_warmup "$wu2" config/paper-global.yml touch "$wu2/ran" ) \
+  || fail "warmup_unproxied: a node with no secret must not be warm-booted"
+if [ -e "$wu2/ran" ]; then
+  fail "warmup_unproxied: the server was started for a node the fleet does not proxy"
+fi
+
+# A server that dies without writing its config must NOT become a restart loop: warmup gives up
+# and lets the normal start happen, still authenticated.
+wu3=$work/warmup-dead
+mkdir -p "$wu3/config"
+( set -eu; VELOCITY_SECRET=$BE_SECRET SERVER_WARMUP_TIMEOUT=5 proxy_warmup "$wu3" config/x.toml sh -c 'exit 3' ) \
+  2>"$wu3.err" || fail "warmup_dead: a server that never writes its config was treated as a failure"
+has "$wu3.err" 'without writing' "warmup_dead: giving up happened silently"
+
 # The converge runs on every start, so a second pass must be a no-op.
 be_once=$work/backend-once
 cp -a "$be" "$be_once"
-( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" )
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" config/paper-global.yml )
 same_file "$be_once/server.properties" "$be/server.properties" "idempotent_backend: server.properties changed on a second converge"
 same_file "$be_once/config/paper-global.yml" "$be/config/paper-global.yml" "idempotent_backend: paper-global.yml changed on a second converge"
 same_file "$be_once/config/proxy-compatible-forge.toml" "$be/config/proxy-compatible-forge.toml" "idempotent_backend: proxy-compatible-forge.toml changed on a second converge"
+
+echo "OK: proxy-config.sh sets a backend front door, keeps a first boot authenticated, and warms a fresh volume into a converged one"

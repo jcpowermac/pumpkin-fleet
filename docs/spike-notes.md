@@ -507,3 +507,103 @@ Whether the guest then sees the device (and its `/dev/disk/by-id` entry) without
 **unverified**. Symptom if it does not: the deploy's format step fails on `test -b <device>`.
 The fix is `qm shutdown <vmid>` + `qm start <vmid>` for that node — never a different device.
 
+
+## 18. Velocity modern forwarding: what a proxied backend's first boot really does
+
+Proven locally on 2026-11-30 with the pinned images (`podman run --restart=always`, fresh
+volume, `VELOCITY_SECRET=deadbeef`) for `papermc` 26.3-258, `fabric` 26.3-0.20.1 and
+`neoforge` 26.2.0.95-p1. **Not yet proven:** a join through a live proxy (needs VM 205, so it
+belongs to the ship step, not here).
+
+**Symptom:** the deploy is green — the container is running, not `unhealthy`, and
+`mc-ping.py` answers the status ping — but every player who connects is refused, and the node's
+log shows `disconnected with reason: ...` for each attempt. Or, the worse variant: a client
+that connects **directly** to `10.10.10.5x:25565` is admitted as any name it claims.
+
+**Cause:** the file that carries a backend's forwarding secret is not the fleet's file, it is
+the server's or the mod's own — `config/paper-global.yml`, `config/FabricProxy-Lite.toml`,
+`config/proxy-compatible-forge.toml` — and those programs write it only once they have run. On
+a volume's first boot the entrypoint's converge finds nothing to write the secret into. Paper's
+own default for that key is `proxies.velocity.enabled: false`, and `server.properties` already
+says `online-mode=false`, so a first boot is an offline-mode server with nothing verifying the
+names it accepts. A status ping answers either way: the status endpoint is unauthenticated, and
+that is exactly the half the operator's firewall covers.
+
+**Fix (in `containers/lib/proxy-config.sh`, proven on all three images):**
+
+- `converge_backend_frontdoor <data> <owned_config>` takes the owned config's path as a
+  **required** argument. When that file does not exist, the converge leaves `online-mode=true`:
+  this boot authenticates logins with Mojang instead of with a secret that is not there yet, and
+  it says so:
+  `velocity: /data/config/paper-global.yml does not exist yet — … this boot keeps online-mode=true rather than accepting any name a client claims`
+- `proxy_warmup` then starts the server, stops it (SIGTERM, the same way the unit stops it) the
+  moment the owned config appears, and exits 75 — `Restart=always` in the quadlet unit brings
+  the server back a few seconds later, and that boot converges properly.
+- If the server dies without ever writing the file (a removed mod, a crash loop), `proxy_warmup`
+  gives up, says so, and lets the normal start happen: still authenticated. There is no restart
+  loop, because the second boot finds the file present.
+
+Measured cost: one extra boot on a fresh proxied volume — Paper reached a converged front door
+in ~20 s and `RestartCount` 1; the config after it is `online-mode=false`,
+`velocity: {enabled: true, online-mode: true, secret: '<hex>'}`. Idempotent from then on: the
+same converge on an already-converged tree rewrites nothing.
+
+---
+
+## 19. `/opt/lib/plugin-seed.sh: No such file or directory` on the first start of a backend image
+
+**Symptom:** the container dies in the first second, before the server's own log line:
+`/opt/entrypoint.sh: line 31: /opt/lib/plugin-seed.sh: No such file or directory`. Nothing in
+the test suite fails — the resolver tests, the manifest tests and `bash -n` on the entrypoint
+all pass, because the two facts live in two files.
+
+**Cause:** the entrypoint sources a helper the Dockerfile never copied. `containers/neoforge`
+got `proxy-config.sh` when Task 5 added the seed call to its entrypoint, and never got
+`plugin-seed.sh`; `papermc` and `fabric` had both.
+
+**Fix:** the missing `COPY --chown=1000:1000 containers/lib/plugin-seed.sh /opt/lib/plugin-seed.sh`,
+and `tests/test_container_libs.py`, which asserts that every `. /opt/lib/<x>.sh` an entrypoint
+sources has a matching `COPY` in the image that runs it — for all four images, in `uv run pytest`.
+
+---
+
+## 20. NeoForge behind Velocity: what works, and the `NoSuchFieldError: ModConfig$Type COMMON` you get if the loader is bumped past PCF's MC 26.2 ceiling
+
+**Works today** (`neoforge` 26.2.0.95 + Proxy Compatible Forge 1.3.1, pinned in
+`containers/images.json`, run locally on a fresh volume):
+
+```
+[modloading-worker-0/INFO] [pcf/]: Initializing ProxyCompatibleForge on Minecraft 26.2 (NeoForge 26.2.0.95)
+[minecraft/DedicatedServer]: Done (2.635s)! For help, type "help"
+```
+
+`proxy-compatible-forge-1.3.1.jar` lands in `/data/mods` from `seed_plugins`, and
+`config/proxy-compatible-forge.toml` comes out `[forwarding] enabled = true`,
+`mode = "MODERN"`, `secret = "<the hex from the unit>"`. Nothing hand-edits that file.
+
+**Symptom if the loader moves past PCF's supported MC:** the server dies at mod construction,
+during startup, with
+
+```
+java.lang.NoSuchFieldError: Enum entry ModConfig$Type COMMON was removed and can no longer be used
+```
+
+(or the shorter `NoSuchFieldError: ModConfig$Type COMMON`), because PCF 1.3.1 was compiled
+against a NeoForge configuration enum that 26.3 removed. The two pins move together or the node
+does not boot: `neoforge.version` `26.2.0.95-p1` ↔ the plugin's declared `mc: ["26.2"]`, and
+`tests/test_manifest.py::test_plugins_declare_mc_for_their_image` is what fails when they drift.
+
+**The one-commit upgrade path back to 26.3:** when upstream merges
+[pasq-the-dev/proxy-compatible-forge#94](https://github.com/pasq-the-dev/proxy-compatible-forge/pull/94)
+and releases it, bump `containers/images.json` in one commit — the `neoforge` entry's
+`version`/`NEOFORGE_VERSION`/`NEOFORGE_SHA256` and PCF's `url`/`version`/`sha256`/`mc` together.
+A loader bump alone is the failure above; the manifest test refuses it before CI builds anything.
+---
+
+## 21. Two things `mc-ping.py` says that are not health
+
+The status ping is unauthenticated, so it answers for a backend whose forwarding is misconfigured
+or absent, and it answers for a server in offline mode. It proves the port is bound and the
+server finishes its handshake — nothing about who can log in. The two checks that do mean
+something are the files (`grep -E '^online-mode' /srv/<node>/data/server.properties` and the
+owned config's secret) and a real client login (docs/operations.md §Day-2: Velocity).

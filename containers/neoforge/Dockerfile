@@ -54,6 +54,10 @@ COPY --chown=1000:1000 --from=install /opt/neoforge /opt/neoforge
 # /opt/plugins -> /opt/bundled-mods: the loader looks in mods/, and the entrypoint
 # seeds from there into /data/mods.
 COPY --chown=1000:1000 --from=plugins /opt/plugins /opt/bundled-mods
+# The seed helper that converges /data/mods onto /opt/bundled-mods: the entrypoint sources it,
+# so without this COPY the container dies on line 31 of its own entrypoint — `bash -n` and a
+# resolver test both pass, only a real boot sees it (tests/test_container_libs.py).
+COPY --chown=1000:1000 containers/lib/plugin-seed.sh /opt/lib/plugin-seed.sh
 # The front-door converge (Velocity forwarding): same lib for every backend image.
 COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/neoforge/entrypoint.sh /opt/entrypoint.sh
