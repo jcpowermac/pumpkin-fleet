@@ -438,7 +438,9 @@ git commit -m "feat(fleet): create the Velocity VM (205) without the world-disk 
 
 Publish `velocity:stable`, create the VM, deploy, prove the port.
 
-- [ ] **Step 1: Seed the channel (a retag, not a build)**
+- [x] **Step 1: Seed the channel (a retag, not a build)** — DONE, twice, and the second time was the plan's fault
+
+Seeding `stable` from the digest of the *published* `4.3.1-45` retags bytes that have no `default-velocity.toml` and no converge (Task 3 changed that image's Dockerfile after `4.3.1-45` was published, and a published tag is never re-pushed). `velocity` therefore moved to `4.3.1-45-p1` and then `-p2` (the forced-hosts fix, spike-notes §22), each published by CI and then promoted: `gh workflow run containers.yml -f image=velocity -f digest=<digest> -f target_tag=stable`. `velocity:stable` is now `sha256:8de62a96beb73dfef3ad618f96436faa20bf51a2773517063a6a2ea461f55f43`.
 
 Per `containers/README.md` §"Seeding a channel costs no build", read the digest of the published `4.3.1-45` tag and retag `stable` to it:
 
@@ -448,11 +450,15 @@ PREFIX=ghcr.io/jcpowermac/pumpkin-fleet IMAGE=velocity TARGET_TAG=stable \
 ```
 Expected: `promote.sh` accepts it as one of the image's published tags. Verify: the tags list now contains `stable` (`curl -s -H "Authorization: Bearer $(curl -s "https://ghcr.io/token?scope=repository:jcpowermac/pumpkin-fleet/velocity:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" https://ghcr.io/v2/jcpowermac/pumpkin-fleet/velocity/tags/list`).
 
-- [ ] **Step 2: Merge the image changes and let CI publish the current tags**
+- [x] **Step 2: Merge the image changes and let CI publish the current tags** — DONE
+
+Merged as PR #2 (`373aaec`), CI green. Published: `velocity 4.3.1-45-p1`/`-p2`, `papermc 26.3-258-p3`, `fabric 26.3-0.20.1-p2`, `neoforge 26.2.0.95-p1`, each also moving `stable-next`. Two gate defects surfaced here: a declared `neoforge` downgrade had no way past `ci_gate`, and `build` is keyed to the commit that *changes* `images.json`, so a later push that fixes a test cannot republish the same version — that needs `gh workflow run containers.yml -f image=<name>`.
 
 The `containers` workflow must publish `4.3.1-45-stable-next`-equivalent tags for the velocity/papermc/fabric Dockerfile and images.json changes from Tasks 3–5. Record the published digests here. Expected: three image builds green, `ci_gate` gate passing.
 
-- [ ] **Step 3: Create VM 205 and wait for the rebase**
+- [x] **Step 3: Create VM 205 and wait for the rebase** — DONE (2 cores / 4096 MB / 40 G, `10.10.10.52/24`, no `scsi1`)
+
+The rebase failed first: **`pumpkin-os:stable` did not exist** (ghcr served `:latest` and dated builds only), so `fleet-provision.service` died with `reading manifest stable … manifest unknown` on 205 *and* on the rebuilt 201. Seeded it with this repo's own dispatch — `gh workflow run os.yml -f digest=sha256:4a1b877f8ad5d119a3c296d364f261e608cb787753956073124cf8079e438db3` (that is `:latest` = `20261130-45`) — then `systemctl restart fleet-provision.service`; both nodes rebased and rebooted, no VM was re-created.
 
 ```bash
 bash scripts/fleet/30-create-proxy.sh
@@ -461,7 +467,9 @@ ssh core@10.10.10.52 'rpm-ostree status'   # until it names ghcr.io/jcpowermac/p
 ```
 Expected: VM running, then the rebase landed. `docs/spike-notes.md` §rebase section applies: an unchanged ref is a no-op, rebase by digest if needed.
 
-- [ ] **Step 4: Deploy and verify the proxy**
+- [x] **Step 4: Deploy and verify the proxy** — DONE
+
+Verified on 205: `velocity.service` active, container `Up`, log `Done (0.62s)!`, `ss` shows `*:24587`, `mc-ping` answers `Velocity 1.7.2-26.3` with `players.online 0`, and `velocity.toml` reads `bind = "0.0.0.0:24587"`, `online-mode = true`, `player-info-forwarding-mode = "modern"`, `lobby = "10.10.10.54:25565"` (+ the other three), `try = ["lobby"]`. The first four deploys did **not** reach that: Velocity exited in 1.6 s over the forced hosts its own default config ships (spike-notes §22), which `systemd` reported only as `restart counter is at 15` / `start-limit-hit`.
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit velocity tasks/proxy.py
@@ -472,7 +480,9 @@ Expected: `600` on the secret; `bind = "0.0.0.0:24587"`, `online-mode = true`, `
 
 `[servers]` lists all four nodes even before any of them is proxied, and that is deliberate: with no routing plugin the only entry point is `try`, so an unproxied entry is a name in a list and nothing more. Do not "fix" this by trimming the list per `PROXY_NODES` — a player bounced off a server would then have nowhere to fail over to.
 
-- [ ] **Step 5: Confirm no pin changed**
+- [x] **Step 5: Confirm no pin changed** — DONE for the proxy; `PROXY_NODES` then changed in Task 10
+
+`VMID_VELOCITY`/`IP_VELOCITY`/`PROXY_*` are the only pins Task 9 needed. Later in the same session the operator cut `lobby` over, and two pins the plan did not anticipate had to be set for the rebuild to deploy at all: `FLEET_DATA_DEV` (never set on this fleet before) and `SRV_ROOT` (uCore's `/srv` symlink, spike-notes §23).
 
 `git diff configs/pins.env` is expected to be empty here: the unit follows `velocity:stable` by tag and `AutoUpdate=registry` does the moving, so the only pins this plan touches are the ones Task 2 added. `PROXY_NODES` stays empty: adding node names to it is the operator's deployment decision, not a step in this plan.
 
@@ -482,26 +492,32 @@ Expected: `600` on the secret; `bind = "0.0.0.0:24587"`, `online-mode = true`, `
 
 Not a schedule: the operator adds a name to `PROXY_NODES` and deploys it whenever they choose, and this is what "green" means afterwards. `plugins` (the `CANARY_NODE`) is the natural first because the fleet already trusts it least.
 
-- [ ] **Step 1: Prove the node runs its declared image before proxying it**
+- [x] **Step 1: Prove the node runs its declared image before proxying it** — DONE for `lobby`, not yet for `plugins`
+
+The plan assumed the old `plugins` node still existed; on 2026-11-30 the fleet was destroyed and is being rebuilt one node at a time, so `lobby` went first (a fresh `papermc:stable` node, not the retired `pumpkin` image — the note below is superseded). `tasks/verify.py` has not been run yet: it needs the plugin verdict units, which a deploy installs.
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit plugins tasks/verify.py
 ```
-Expected: `ok` verdict, and `podman ps` showing `papermc:<something the canary channel publishes>`. If it shows a running container on an old tag, deploy first: `uv run pyinfra inventory/hosts.py --limit plugins tasks/gameserver.py`. **Do not proxy `lobby` in this plan** — it still runs the retired `pumpkin` image, and its cutover is a separate decision.
+Expected: `ok` verdict, and `podman ps` showing `papermc:<something the canary channel publishes>`. If it shows a running container on an old tag, deploy first: `uv run pyinfra inventory/hosts.py --limit plugins tasks/gameserver.py`. ~~Do not proxy `lobby` in this plan~~ — **superseded 2026-11-30**: the node was destroyed and rebuilt, and `lobby` now runs `papermc:stable` like the table in `docs/operations.md` §1 says it always should.
 
-- [ ] **Step 2: Prove the proxy can reach the backend port**
+- [x] **Step 2: Prove the proxy can reach the backend port** — DONE for the backend that exists (`lobby`): it answers its own status ping on `10.10.10.54:25565` from outside the node, and the proxy's `[servers]` entry points at it. The `</dev/tcp/10.10.10.55/25565` probe below needs `plugins`, which does not exist yet.
 
 ```bash
 ssh core@10.10.10.52 'timeout 3 bash -c "</dev/tcp/10.10.10.55/25565" && echo proxy-can-reach-backend'
 ```
 Expected: `proxy-can-reach-backend`. If this fails, the cause is network-level (VLAN/routing/NAT) and this plan has no lever on it — that half belongs to the operator's firewall work.
 
-- [ ] **Step 3: Deploy the node (operator's decision)**
+- [x] **Step 3: Deploy the node (operator's decision)** — DONE for `lobby`
+
+`PROXY_NODES=lobby`, committed, deployed. The deploy reported the secret by path only; the container restarted; `{data_dir}` mounted from the zvol first (which needed `SRV_ROOT`, spike-notes §23).
 
 Add the node's name to `PROXY_NODES` in `configs/pins.env`, commit, then `uv run pyinfra inventory/hosts.py --limit <node> tasks/gameserver.py`.
 Expected: the deploy reports the secret it pushed **by path, never by value**, the container restarts, and `tasks/verify.py` still says `ok` for the node.
 
-- [ ] **Step 4: Verify both directions**
+- [x] **Step 4: Verify both directions** — DONE for `lobby`, and the login half is not
+
+`10.10.10.52:24587` answers; `10.10.10.54:25565` answers; `/var/srv/lobby/data/server.properties` is `online-mode=false`; `spigot.yml` is `bungeecord: false`; `paper-global.yml` has `velocity.enabled: true`, `online-mode: true` and a `secret:` that hashes to the same value as the proxy's `forwarding.secret` — compare **newline-stripped** content, because hashing the file includes its trailing newline and reads as a mismatch. The direct-login rejection ("Invalid velocity message received") has NOT been proved: that needs a real client, i.e. Step 5.
 
 ```bash
 python3 scripts/mc-ping.py 10.10.10.52 24587                        # through the proxy: must answer
@@ -516,7 +532,9 @@ Expected: proxy ping answers; `online-mode=false` and `secret: '<hex>'` (non-emp
 
 With a real client against `10.10.10.52:24587`, confirm the join works, the tab list shows the player's real name, and the server-side log shows the player's **real** IP rather than `10.10.10.52`. Record the outcome (including the exact kick message if it fails) in `docs/spike-notes.md` as a new section — this is the first time the fleet does modern forwarding, and its symptoms need recording.
 
-- [ ] **Step 6: Repeat per node, and remember what `lobby` and `neoforge` need first**
+- [ ] **Step 6: Repeat per node, and remember what `lobby` and `neoforge` need first** — `lobby` is done; `plugins`, `vanilla`, `neoforge` do not exist as VMs yet
+
+`scripts/fleet/20-create-nodes.sh --only <node>` now creates one node (and its zvol) without touching the others, so "per node" is one command, one `PROXY_NODES` line, one deploy.
 
 Nothing here is a gate on another node: each is one pin line plus one deploy. `lobby` needs to be off the retired `pumpkin` image first (it still runs `pumpkin:0.2.2-26.3-26.60`), and `neoforge` needs Task 11's answer.
 
