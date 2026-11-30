@@ -21,7 +21,13 @@ done
 # removed only if a previous fleet image put it there, and a mod under any other name is the
 # operator's.
 . /opt/lib/plugin-seed.sh
+. /opt/lib/proxy-config.sh
 seed_plugins /opt/bundled-mods /data/mods fleet-mods
+# Velocity modern forwarding needs two things this image cannot bake in: FabricProxy-Lite
+# (baked, see containers/images.json) and its secret, which arrives as VELOCITY_SECRET in the
+# quadlet unit. Converge it after the symlinks above exist, and only for a node the fleet put
+# behind the proxy — with no secret in the unit this is a no-op.
+converge_backend_frontdoor /data
 
 # Files: symlink only. A dangling link is correct — the server reads ENOENT as
 # "absent" and creates the file on first write. Do NOT pre-create these: an empty

@@ -30,6 +30,8 @@ ENV NEOFORGE_VERSION=${NEOFORGE_VERSION}
 # --chown on the COPY: a `chown -R` afterwards copies the loader tree up into a second layer
 # rather than editing it in place, so the image would carry it twice.
 COPY --chown=1000:1000 --from=install /opt/neoforge /opt/neoforge
+# The front-door converge (Velocity forwarding): same lib for every backend image.
+COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/neoforge/entrypoint.sh /opt/entrypoint.sh
 
 # UBI minimal ships no uid 1000, so it can be claimed directly.

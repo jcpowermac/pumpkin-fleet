@@ -83,3 +83,90 @@ cp "$toml" "$once"
 same_file "$once" "$toml" "idempotent: a second converge changed the file"
 
 echo "OK: proxy-config.sh seeds velocity.toml from the jar's own default and converges the fleet's keys"
+
+# --- Backend front door (Paper, Fabric, NeoForge) ----------------------------------------
+#
+# The files below are the shapes the servers generate themselves; the fleet only ever edits
+# the keys that make a backend refuse a login that Velocity did not sign. A brand-new volume
+# has none of them yet (they appear on the server's first save), which is why server.properties
+# is the one file this converge is allowed to create — see the lib's comment.
+BE_SECRET=cafebabedeadbeef
+mk_backend() {
+  root=$1
+  mkdir -p "$root/config"
+  printf 'online-mode=true\nmotd=hi\n' > "$root/server.properties"
+  printf 'proxies:\n  velocity:\n    enabled: false\n    online-mode: false\n    secret: \x27\x27\n' > "$root/config/paper-global.yml"
+  printf 'hackOnlineMode = true\nsecret = ""\n' > "$root/config/FabricProxy-Lite.toml"
+  printf 'settings:\n  bungeecord: true\n  save-user-cache-on-stop-only: false\n' > "$root/spigot.yml"
+  printf '[forwarding]\nenabled = true\nmode = "MODERN"\nsecret = ""\n' > "$root/config/proxy-compatible-forge.toml"
+}
+snapshot() { for f in server.properties config/paper-global.yml config/FabricProxy-Lite.toml spigot.yml config/proxy-compatible-forge.toml; do cat "$1/$f"; printf '\n'; done; }
+
+# With no secret in the unit, nothing about a node changes: that is what makes the cutover
+# per-node, and it is why an unlisted node keeps whatever the operator last put in its config.
+before=$work/no-secret
+mk_backend "$before"
+before_snap=$work/no-secret.snap
+snapshot "$before" > "$before_snap"
+( set -eu; unset VELOCITY_SECRET; converge_backend_frontdoor "$before" )
+snapshot "$before" > "$work/no-secret.after"
+same_file "$before_snap" "$work/no-secret.after" "no_secret: an unproxied node's config was rewritten"
+( set -eu; VELOCITY_SECRET=; converge_backend_frontdoor "$before" )
+snapshot "$before" > "$work/no-secret.after2"
+same_file "$before_snap" "$work/no-secret.after2" "empty_secret: an unproxied node's config was rewritten"
+
+# With a secret, all five files converge.
+PROXY_ONLINE_MODE=true
+export PROXY_ONLINE_MODE
+be=$work/backend
+mk_backend "$be"
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" )
+
+has "$be/server.properties" 'online-mode=false' "frontdoor_online_mode: server.properties still authenticates players itself"
+has "$be/server.properties" 'motd=hi' "frontdoor_online_mode: a key the fleet does not own was lost"
+has "$be/config/paper-global.yml" 'enabled: true' "paper_enabled: proxies.velocity.enabled was not turned on"
+has "$be/config/paper-global.yml" "secret: '$BE_SECRET'" "paper_secret: proxies.velocity.secret did not reach the file"
+has "$be/config/paper-global.yml" 'online-mode: true' "paper_online_mode: proxies.velocity.online-mode must mirror velocity.toml, not the backend's own false"
+has "$be/spigot.yml" 'bungeecord: false' "spigot_bungeecord: settings.bungeecord is still on"
+has "$be/spigot.yml" 'save-user-cache-on-stop-only: false' "spigot_bungeecord: a key the fleet does not own was lost"
+has "$be/config/FabricProxy-Lite.toml" "secret = \"$BE_SECRET\"" "fabricproxy_secret: the mod's secret was not written"
+has "$be/config/proxy-compatible-forge.toml" "secret = \"$BE_SECRET\"" "pcf_secret: the mod's secret was not written"
+has "$be/config/proxy-compatible-forge.toml" 'mode = "MODERN"' "pcf_mode: the mod's forwarding mode was touched"
+# A symlink the entrypoint made, or a plain file: either way it must not become a directory.
+if [ ! -f "$be/server.properties" ]; then
+  fail "types: server.properties stopped being a file"
+fi
+if [ ! -d "$be/config" ]; then
+  fail "types: config/ stopped being a directory"
+fi
+for f in config/paper-global.yml config/FabricProxy-Lite.toml config/proxy-compatible-forge.toml spigot.yml; do
+  if [ ! -f "$be/$f" ]; then
+    fail "types: $f stopped being a file"
+  fi
+done
+
+# night-config writes PCF's dotted keys quoted; both spellings have to converge.
+quoted=$work/pcf-quoted
+mkdir -p "$quoted/config"
+printf '"forwarding.enabled" = true\n"forwarding.mode" = "MODERN"\n"forwarding.secret" = ""\n' > "$quoted/config/proxy-compatible-forge.toml"
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$quoted" )
+has "$quoted/config/proxy-compatible-forge.toml" "\"forwarding.secret\" = \"$BE_SECRET\"" "pcf_secret_quoted: the quoted dotted key form did not converge"
+has "$quoted/config/proxy-compatible-forge.toml" '"forwarding.mode" = "MODERN"' "pcf_secret_quoted: a key the fleet does not own was lost"
+
+# A volume that has never saved has no config files; creating them is the parse-error trap the
+# game entrypoints document, so only server.properties may appear.
+empty=$work/empty-volume
+mkdir -p "$empty"
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$empty" )
+has "$empty/server.properties" 'online-mode=false' "empty_volume: server.properties was not created for a first boot"
+if [ -e "$empty/config" ] || [ -e "$empty/spigot.yml" ]; then
+  fail "empty_volume: a config file the server has not generated yet was pre-created"
+fi
+
+# The converge runs on every start, so a second pass must be a no-op.
+be_once=$work/backend-once
+cp -a "$be" "$be_once"
+( set -eu; VELOCITY_SECRET=$BE_SECRET converge_backend_frontdoor "$be" )
+same_file "$be_once/server.properties" "$be/server.properties" "idempotent_backend: server.properties changed on a second converge"
+same_file "$be_once/config/paper-global.yml" "$be/config/paper-global.yml" "idempotent_backend: paper-global.yml changed on a second converge"
+same_file "$be_once/config/proxy-compatible-forge.toml" "$be/config/proxy-compatible-forge.toml" "idempotent_backend: proxy-compatible-forge.toml changed on a second converge"
