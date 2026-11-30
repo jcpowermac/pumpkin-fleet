@@ -4,6 +4,7 @@ live with curl on 2026-11-26 and trimmed to the fields the parser reads.
 The two seams a test replaces are `resolve_plugins.fetch_json` (API JSON) and
 `resolve_plugins.sha256_of_url` (artifact download); nothing here touches the network.
 """
+import dataclasses
 import hashlib
 import json
 import sys
@@ -640,6 +641,40 @@ def _opanel_entry(monkeypatch):
     return {"name": "opanel", "slug": "opanel-mc/opanel", "source": "github", "mc": ["26.3"],
             "install_as": "opanel-fabric.jar", "version": resolved.version, "url": resolved.url,
             "sha256": resolved.sha256, "deps": [], "note": resolved.note, "stale": True}
+
+
+def test_a_multi_loader_release_never_lends_another_loader_the_wrong_jar(monkeypatch):
+    """OPPanel ships one jar per loader *and* MC, and none of it says so in the release: the
+    asset name is the only evidence. A resolver that matched on MC alone would happily put
+    opanel-forge-26.3 on a NeoForge server, or opanel-neoforge-1.21.5 on a Fabric one."""
+    monkeypatch.setattr(
+        rp, "fetch_json", _fetch({"repos/opanel-mc/opanel": _fixture("github_opanel_2_2_12.json")})
+    )
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "d" * 64)
+    base = rp.Plugin(name="opanel", slug="opanel-mc/opanel", source="github", mc=["26.3"])
+
+    paper = rp.resolve_github(dataclasses.replace(base, install_as="opanel-paper.jar"), "papermc")
+    assert paper.url.endswith("/opanel-paper-26.1-build-2.2.12.jar"), paper.url
+    assert paper.stale, "26.1 on a 26.3 image is stale and has to be flagged as such"
+
+    fabric = rp.resolve_github(dataclasses.replace(base, install_as="opanel-fabric.jar"), "fabric")
+    assert fabric.url.endswith("/opanel-fabric-26.1-build-2.2.12.jar"), fabric.url
+
+    # NeoForge: the newest artifact is for MC 1.21.5, and taking it would brick the node at
+    # mod construction — so the manifest excludes the plugin instead, and the resolver's answer
+    # here exists only to prove it never reaches for the 26.3 *forge* jar that sits next door.
+    neoforge = rp.resolve_github(
+        dataclasses.replace(base, mc=["26.2"], install_as="opanel-neoforge.jar"), "neoforge"
+    )
+    assert neoforge.url.endswith("/opanel-neoforge-1.21.5-build-2.2.12.jar"), neoforge.url
+    assert "-forge-26.3" not in neoforge.url
+
+    # The proxy has no artifact at all. A release that names *other* loaders must refuse rather
+    # than fall back to a jar that happens not to name one — which is exactly how a paper image
+    # used to end up with opanel-forge-26.3 and no staleness flag to show for it.
+    with pytest.raises(rp.NoCandidate) as refused:
+        rp.resolve_github(dataclasses.replace(base, install_as="opanel-velocity.jar"), "velocity")
+    assert "another loader" in str(refused.value)
 
 
 def test_dry_run_reports_a_stale_pin_that_the_resolver_refused(monkeypatch, tmp_path, capsys):

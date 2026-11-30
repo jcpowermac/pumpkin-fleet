@@ -9,11 +9,14 @@ each image carries. The workflow reads it to build its matrix; edit it and push 
 anything.
 
 | image | version | artifact | why |
-|---|---|---|---|
-| `papermc` | `26.3-258-p2` | `paper-26.3-258.jar` | Bukkit/Paper plugin API |
-| `neoforge` | `26.2.0.95-p1` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
-| `velocity` | `4.3.1-45` | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
-| `fabric` | `26.3-0.20.1-p2` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
+|---|---|---|
+| `papermc` | `paper-26.3-258.jar` | Bukkit/Paper plugin API + OPanel |
+| `neoforge` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
+| `velocity` | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
+| `fabric` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
+
+Versions live in `containers/images.json` and are deliberately not repeated here: the table
+duplicated them once and went stale the same week the scheme was written.
 
 **One base for all four:** `eclipse-temurin:25-jre-ubi10-minimal` (glibc, 136 MB
 compressed), kept current by Adoptium. `fabric` additionally uses the
@@ -116,13 +119,22 @@ Notes:
 - `EULA=true` is required for `papermc`, `neoforge` and `fabric`; without it the container
   has no `eula.txt` and the server refuses to start. `velocity` needs no EULA.
 - `SERVER_PORT` only drives the healthcheck; the real port comes from each server's config.
-- `fabric` bundles OPanel, Fabric API and LuckPerms, seeding all three into `/data/mods` at
-  every start (a stale build of a bundled name is replaced); without fabric-api the loader
-  refuses to boot (`Mod 'OPanel' requires any version of fabric-api`). OPanel serves its
-  panel on **3000** (host networking, no mapping) and its config is `/data/config/opanel.json`.
-  Its first-run access key is written under that config directory on the volume, not into the
-  image — the exact filename is OPanel's and is not pinned here: look in `/data/config/` and
-  read the container log, which prints it on first start.
+- **OPanel is on every game image upstream builds a jar for** — `papermc` installs
+  `opanel-paper.jar`, `fabric` installs `opanel-fabric.jar` (alongside Fabric API and LuckPerms,
+  all three seeded into `/data/mods` on a fresh volume or replaced when stale; without
+  fabric-api the loader refuses to boot: `Mod 'OPanel' requires any version of fabric-api`).
+  Two images have no jar to install, and `containers/images.json` says so in their `excluded`
+  lists so the gap does not read as an oversight: `neoforge` (upstream's newest NeoForge build
+  is for MC 1.21.5, this node is 26.2, and `opanel-forge-26.3` is MinecraftForge, not NeoForge)
+  and `velocity` (upstream publishes no proxy artifact at all).
+  Both artifacts are built for MC **26.1** and load on the fleet's 26.3 servers; the manifest
+  carries them with `"stale": true`, which is the flag that says "newer than upstream's match".
+  The panel serves on **3000** (host networking, no mapping) and `tasks/gameserver.py` opens
+  that port from the manifest, so a node that loses the plugin also loses the rule.
+  On first boot OPanel writes an **access key at `/data/opanel/INITIAL_ACCESS_KEY.txt`** and
+  prints it in the container log: it is the admin credential, it lives on the world disk, and
+  it must be deleted after the first login. Until Traefik + authentik sit in front, anyone who
+  can reach 3000/tcp on the LAN can use the panel.
 - `velocity` listens on **24587**, not upstream's 25565. On a fresh volume the entrypoint seeds
   `velocity.toml` from `default-velocity.toml` — the config the pinned jar itself generated,
   extracted from the jar at build time, because Velocity refuses a `config-version` it does not

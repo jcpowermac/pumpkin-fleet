@@ -43,6 +43,11 @@ maps `lobby -> papermc`. glibc is still required, but by `neoforge` (see
 
 ## Gotchas that have already cost time
 
+- **The nodes are x86_64; the laptop is arm64.** A container proof run locally proves the
+  manifest wiring and nothing about the fleet's architecture. Prove a server image by running it
+  on a node (`podman run` a throwaway container with its own volume and port — no risk to the
+  live one) or in a scratch pve3 VM; `podman build --platform linux/amd64` + emulated run is the
+  last resort because it is minutes-slow per boot.
 - **Grep as `core` fails silently** (`Permission denied` → empty output reads as
   "line absent"). Use `sudo grep` on `/etc/ssh/**`, `/etc/sssd/**`, systemd units.
 - **`PROXY_NODES` in `configs/pins.env` is the pin that decides who is behind the proxy.** A

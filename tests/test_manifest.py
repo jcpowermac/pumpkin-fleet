@@ -102,12 +102,22 @@ def test_resolved_fields_present():
         assert plugin["version"], (image_name, plugin["name"])
 
 
-def test_only_fabric_opens_the_opanel_panel():
-    # The 3000/tcp firewall rule follows the image: OPanel is a fabric mod here, and
-    # papermc must not pick it up by accident.
+def test_the_panel_is_on_every_image_upstream_builds_for():
+    """Every Minecraft server in the fleet is meant to carry OPanel, so it is declared wherever
+    upstream publishes an artifact for that loader — and every place it is *not* declared has to
+    carry an `excluded` entry saying why, because "the panel is missing on 204" otherwise reads
+    as an oversight. `tasks/gameserver.py` opens 3000/tcp from this list, so a node that gains
+    the plugin also gains its port, and one that lost it gets the port closed again."""
     declared = {name: {p["name"] for p in image.get("plugins", [])} for name, image in IMAGES.items()}
-    assert "opanel" in declared["fabric"]
-    assert "opanel" not in declared["papermc"]
+    assert declared["papermc"] >= {"opanel"}, declared["papermc"]
+    assert declared["fabric"] >= {"opanel"}, declared["fabric"]
+    for name in ("neoforge", "velocity"):
+        assert "opanel" not in declared[name], f"{name} has no OPanel artifact upstream"
+        why = {e["name"]: e["_note"] for e in IMAGES[name].get("excluded", [])}
+        assert "OPanel" in why and len(why["OPanel"]) > 60, f"{name}: the gap needs a real reason"
+    # install_as names the loader, so a jar built for another loader can never land here.
+    paper = [p["install_as"] for p in IMAGES["papermc"]["plugins"] if p["name"] == "opanel"]
+    assert paper == ["opanel-paper.jar"], paper
 
 
 def test_excluded_plugins_stay_excluded():
@@ -145,6 +155,7 @@ def test_papermc_plugin_set_is_exact():
     # Hangar calls them optional dependencies of ViaVersion, which describes ViaVersion's
     # packaging, not what this fleet wants loaded (older clients need ViaBackwards).
     assert {p["name"] for p in IMAGES["papermc"]["plugins"]} == {
-        "LuckPerms", "ViaVersion", "ViaBackwards", "ViaRewind"}
+        "LuckPerms", "ViaVersion", "ViaBackwards", "ViaRewind", "opanel"}
     assert {p["install_as"] for p in IMAGES["papermc"]["plugins"]} == {
-        "LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar"}
+        "LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar",
+        "opanel-paper.jar"}

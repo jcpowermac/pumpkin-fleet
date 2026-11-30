@@ -1,7 +1,7 @@
 [
   {
     "name": "papermc",
-    "version": "26.3-258-p3",
+    "version": "26.3-258-p4",
     "args": {
       "PAPER_VERSION": "26.3-258",
       "PAPER_SHA256": "c5df5fb9f6155e48380c67c6e2b2dc2581b7db1a4b665d2c3818057b7efb6692"
@@ -91,6 +91,21 @@
             "required": true
           }
         ]
+      },
+      {
+        "name": "opanel",
+        "slug": "opanel-mc/opanel",
+        "source": "github",
+        "mc": [
+          "26.3"
+        ],
+        "install_as": "opanel-paper.jar",
+        "deps": [],
+        "version": "2.2.12",
+        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-paper-26.1-build-2.2.12.jar",
+        "sha256": "522d1e584a4e24d9d05272f9c19aef994bca9877445c0ce0e970c4fbe4b9b891",
+        "stale": true,
+        "note": "upstream ships no 26.3 paper build; newest is opanel-paper-26.1-build-2.2.12.jar (MC 26.1)"
       }
     ],
     "excluded": [
@@ -124,10 +139,37 @@
         "version": "1.3.1",
         "url": "https://cdn.modrinth.com/data/vDyrHl8l/versions/qiZ49HIW/proxy-compatible-forge-1.3.1.jar",
         "sha256": "ea541aff6276970d98506965c8e71bd4ad7329452f631b2f45eb08edea425271",
-        "deps": []
+        "deps": [
+          {
+            "slug": "mixinbooter",
+            "name": "MixinBooter",
+            "required": false
+          },
+          {
+            "slug": "mixinbootstrap",
+            "name": "MixinBootstrap",
+            "required": false
+          },
+          {
+            "slug": "modernmixins",
+            "name": "Modern Mixins",
+            "required": false
+          },
+          {
+            "slug": "unimixins",
+            "name": "UniMixins",
+            "required": false
+          }
+        ]
       }
     ],
-    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag \u2014 it is current for the pinned loader, not trailing it."
+    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag \u2014 it is current for the pinned loader, not trailing it.",
+    "excluded": [
+      {
+        "name": "OPanel",
+        "_note": "considered 2026-11-30: upstream 2.2.12 ships opanel-neoforge only up to MC 1.21.5, and this node is NeoForge 26.2 \u2014 1.21.5 mods do not load on 26.2. opanel-forge-26.3 exists but that is MinecraftForge, not NeoForge."
+      }
+    ]
   },
   {
     "name": "velocity",
@@ -137,11 +179,17 @@
       "VELOCITY_SHA256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75"
     },
     "plugins": [],
-    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag."
+    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag.",
+    "excluded": [
+      {
+        "name": "OPanel",
+        "_note": "considered 2026-11-30: upstream ships no velocity artifact (paper, fabric, folia, forge, neoforge only), so the proxy is panelled by nothing."
+      }
+    ]
   },
   {
     "name": "fabric",
-    "version": "26.3-0.20.1-p2",
+    "version": "26.3-0.20.1-p3",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -168,12 +216,12 @@
           "26.3"
         ],
         "install_as": "opanel-fabric.jar",
-        "version": "2.2.11",
-        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.11/opanel-fabric-26.1-build-2.2.11.jar",
-        "sha256": "d6cf3652986faafb5d277c22682da77c83a175c119973ece235ded8298032dd3",
+        "version": "2.2.12",
+        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-fabric-26.1-build-2.2.12.jar",
+        "sha256": "e1685b49167ba6482dc44eccc42957a1b1deca47afe57874a910afde1514fcd7",
         "deps": [],
-        "note": "upstream ships no 26.3 fabric build; newest is opanel-fabric-26.1-build-2.2.11.jar (MC 26.1)",
-        "stale": true
+        "stale": true,
+        "note": "upstream ships no 26.3 fabric build; newest is opanel-fabric-26.1-build-2.2.12.jar (MC 26.1)"
       },
       {
         "name": "LuckPerms",
@@ -199,7 +247,13 @@
         "version": "v2.12.0",
         "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar",
         "sha256": "dca0d05685afaa25d554372ad118d90b6b27f85ded93e6db0b85d822aa29342a",
-        "deps": []
+        "deps": [
+          {
+            "slug": "fabric-api",
+            "name": "Fabric API",
+            "required": true
+          }
+        ]
       }
     ],
     "_note": "Every plugin here is baked by the image's plugins stage, sha256-gated, and lands in /opt/bundled-mods under install_as; the entrypoint then installs or replaces them in /data/mods, because for a name this fleet ships the image is authoritative. Only a mod under a name the fleet does not ship is left alone."

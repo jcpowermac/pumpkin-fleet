@@ -27,7 +27,13 @@ _spec.loader.exec_module(verify_plugins)
 
 CLEAN = (FIXTURES / "paper_log_clean.txt").read_text()
 FAILING = (FIXTURES / "paper_log_plugin_failure.txt").read_text()
-DECLARED = {"LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar"}
+DECLARED = {
+    "LuckPerms.jar",
+    "ViaVersion.jar",
+    "ViaBackwards.jar",
+    "ViaRewind.jar",
+    "opanel-paper.jar",
+}
 
 
 def test_expected_jars_come_from_the_manifest_as_canonical_names():

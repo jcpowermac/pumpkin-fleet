@@ -233,8 +233,20 @@ def resolve_github(p: Plugin, loader: str) -> Plugin:
         raise NoCandidate(f"{p.name} ({p.slug}): GitHub lookup failed with HTTP {exc.code}") from exc
 
     jars = [a for a in release["assets"] if a["name"].endswith(".jar")]
-    tagged = [a for a in jars if loader in a["name"].lower()]
-    pool = tagged or [a for a in jars if not any(l in a["name"].lower() for l in LOADERS)]
+    # LOADERS.values(), not the dict: `l in LOADERS` iterates the *image names*, so a caller
+    # that passes `papermc` instead of `paper` matched nothing, fell into the loader-agnostic
+    # branch, and was handed `opanel-forge-26.3.jar` for a Paper server — with stale=False, on
+    # a name whose 26.3 looked like a perfect match for the pinned MC.
+    loader = LOADERS.get(loader, loader)
+    words = sorted({l for l in LOADERS.values() if any(l in a["name"].lower() for a in jars)})
+    pool = [a for a in jars if loader in a["name"].lower()]
+    if not pool and not words:
+        pool = jars  # a loader-agnostic release: one jar, every loader
+    elif not pool:
+        raise NoCandidate(
+            f"{p.name} ({p.slug}): release {release['tag_name']} ships jars for "
+            f"{'/'.join(words)} and none for {loader} — refusing to install another loader's jar"
+        )
     if not pool:
         raise NoCandidate(f"{p.name} ({p.slug}): release {release['tag_name']} ships no .jar asset")
 

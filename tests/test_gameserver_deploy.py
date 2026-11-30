@@ -27,6 +27,7 @@ SSH_HOSTNAMES = {
     "plugins": "10.10.10.55",
     "lobby": "10.10.10.54",
     "vanilla": "10.10.10.56",
+    "neoforge": "10.10.10.57",
 }
 # The node's disks as `/dev/disk/by-id` lists them; the data disk's entry names the node.
 BY_ID = {
@@ -177,6 +178,7 @@ def test_the_expected_list_is_the_manifest_declaration():
         "ViaBackwards.jar",
         "ViaRewind.jar",
         "ViaVersion.jar",
+        "opanel-paper.jar",
     ]
 
 
@@ -380,19 +382,23 @@ def test_a_mount_from_another_device_is_still_refused(tmp_path):
     assert "not the disk the unit names" in refused.stdout, refused.stdout
 
 
-def test_a_node_without_opanel_closes_the_port_its_old_image_opened():
-    """lobby runs papermc now; OPanel's 3000/tcp rule survived the image change and nothing
-    listens on it, so the deploy takes it back out. vanilla still runs fabric + OPanel."""
-    papermc = commands(deploy_ops("plugins"))
-    assert any("--remove-port=3000/tcp" in c for c in papermc), papermc
-    assert not any("--add-port=3000/tcp" in c for c in papermc), papermc
+def test_the_panel_port_follows_the_image_in_both_directions():
+    """3000/tcp is opened for an image that declares OPanel and taken back out for one that no
+    longer does — lobby learned the second half the hard way when it moved off an OPanel image
+    and the permanent rule stayed behind with nothing listening. Today only `neoforge` lacks
+    the plugin (upstream builds no NeoForge jar for this MC), so it is the close case."""
+    for node in ("lobby", "plugins", "vanilla"):
+        cmds = commands(deploy_ops(node))
+        assert any("--add-port=3000/tcp" in c for c in cmds), node
+        assert not any("--remove-port=3000/tcp" in c for c in cmds), node
+
+    neoforge = commands(deploy_ops("neoforge"))
+    assert any("--remove-port=3000/tcp" in c for c in neoforge), neoforge
+    assert not any("--add-port=3000/tcp" in c for c in neoforge), neoforge
     # Proved before it is removed, and a zone that never had the port is not a failed deploy.
-    close = next(c for c in papermc if "--remove-port=3000/tcp" in c)
+    close = next(c for c in neoforge if "--remove-port=3000/tcp" in c)
     assert close.index("--query-port=3000/tcp") < close.index("--remove-port=3000/tcp"), close
     assert close.endswith("|| true"), close
-    fabric = commands(deploy_ops("vanilla"))
-    assert any("--add-port=3000/tcp" in c for c in fabric), fabric
-    assert not any("--remove-port=3000/tcp" in c for c in fabric), fabric
 
 
 def test_the_deploy_asserts_the_mount_is_active_before_it_starts_the_container():

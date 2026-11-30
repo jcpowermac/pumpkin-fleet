@@ -668,3 +668,56 @@ Prove any of this in one line, on a node:
 ```sh
 ls -ld /srv && systemd-analyze condition 'ConditionPathIsMountPoint=/srv/lobby/data'
 ```
+
+## 24. A GitHub release that names its loaders can hand a Paper server the *Forge* jar
+
+Symptom, from a new test rather than from production: `resolve_github(plugin, "papermc")`
+returns `opanel-forge-26.3-build-2.2.12.jar` for a **Paper** image — the wrong loader, with
+`stale=False`, because the MC in that filename is a perfect match for the image's own `mc`.
+The live `--bump` that pinned OPanel for `papermc` today happened to be right, so this is a
+latent trap and not yet an incident: the call site passes `LOADERS[image["name"]]`, which is the
+one spelling that works.
+
+Cause: `resolve_github` picks the loader's jar with `loader in asset["name"]`, and when that
+matches nothing it falls back to "assets that name no loader" — a fallback meant for repos that
+ship one universal jar. Two things make it fire:
+
+- `LOADERS` maps image names to loader words (`papermc` → `paper`), and the caller passes
+  `LOADERS[image["name"]]`. Anything that passes the *image* name instead — a test, a future
+  refactor, `--only`'s plumbing — matches no asset, because upstream names its jar
+  `opanel-paper-…`, not `opanel-papermc-…`.
+- The fallback's loader test was `l in LOADERS` on a **dict**, which iterates its *keys*
+  (`papermc`, `fabric`, …) rather than its values (`paper`, …). So `opanel-forge-26.3` named
+  none of the keys, counted as loader-agnostic, and won the MC-maximising pick.
+
+Fix, both in `scripts/resolve_plugins.py`: normalise the argument through `LOADERS.get(...)`, and
+treat "this release names loaders, just not ours" as a refusal instead of a fallback —
+`ships jars for fabric/forge/neoforge/paper and none for velocity — refusing to install another
+loader's jar`. A wrong-loader jar is not a bump with a caveat: on Fabric it is a crash at mod
+construction, on Paper it is a plugin that loads and then misbehaves.
+
+`tests/fixtures/github_opanel_2_2_12.json` records a multi-loader release and
+`test_a_multi_loader_release_never_lends_another_loader_the_wrong_jar` pins all four verdicts,
+including that `velocity` refuses. The 2.2.11 fixture could not catch this: it ships only
+`fabric` and `forge` assets, and the fabric path dodges the trap by luck of the loader word.
+
+## 25. A container proof on the laptop proves nothing about the fleet
+
+The nodes are `x86_64` (`uname -m` on 201; `papermc:stable` pulls as `linux/amd64`). The laptop is
+Apple Silicon, so every image it builds is `linux/arm64`. Verifying a plugin by building and
+booting it locally therefore checks the manifest wiring, the sha256 gate, the install path and the
+entrypoint — and says nothing about the architecture the fleet runs, which is exactly the axis a
+server mod can fail on (bundled native libraries, `ldd`-probing launchers, JNI-backed stores).
+It also misleads in the other direction: the same run passes on arm64 and can still fail on the
+node.
+
+In order of cost:
+
+1. **Run it on the node it is meant for.** A throwaway container with its own volume and its own
+   port cannot hurt the live server, and takes a minute:
+   `podman run -d --name spike -v /tmp/spike:/data -e EULA=true -e JAVA_MEMORY=1G -p 3001:3000 <image>:<tag>`
+   then read the log and `curl localhost:3001`. Delete it after.
+2. **A scratch VM on pve3** when the thing under test is the OS, not the image.
+3. `podman build --platform linux/amd64` and boot it under emulation only as a last resort: a
+   Paper start that takes 13 s on a node takes minutes there, and slow enough to be skipped under
+   time pressure is not a proof.
