@@ -18,6 +18,8 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 - `docs/spike-notes.md` — **everything learned the hard way**, organized as
   symptom-recognisable sections. Check it before fighting any infra problem.
 - `docs/ldap-handoff.md` — authentik LDAP setup; current state in §10 (LDAP bind fix) and §11–12 (sssd on the game nodes + cockpit login, incl. all the sssd/cockpit gotchas).
+- `docs/capacity-test-research.md` — **parked work**: how to load-test a node with ~34 simulated players.
+  Research is done, nothing is chosen or built; §7 is the open question to answer first, §9 the first spike.
 
 ## Scope note (2026-11-24)
 
