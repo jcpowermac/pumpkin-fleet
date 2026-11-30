@@ -469,7 +469,9 @@ Expected: VM running, then the rebase landed. `docs/spike-notes.md` §rebase sec
 
 - [x] **Step 4: Deploy and verify the proxy** — DONE
 
-Verified on 205: `velocity.service` active, container `Up`, log `Done (0.62s)!`, `ss` shows `*:24587`, `mc-ping` answers `Velocity 1.7.2-26.3` with `players.online 0`, and `velocity.toml` reads `bind = "0.0.0.0:24587"`, `online-mode = true`, `player-info-forwarding-mode = "modern"`, `lobby = "10.10.10.54:25565"` (+ the other three), `try = ["lobby"]`. The first four deploys did **not** reach that: Velocity exited in 1.6 s over the forced hosts its own default config ships (spike-notes §22), which `systemd` reported only as `restart counter is at 15` / `start-limit-hit`.
+Verified on 205: `velocity.service` active, container `Up`, log `Done (0.62s)!`, `ss` shows `*:24587`, `mc-ping` answers `Velocity 1.7.2-26.3` with `players.online 0`, and `velocity.toml` reads `bind = "0.0.0.0:24587"`, `online-mode = true`, `player-info-forwarding-mode = "modern"`, `lobby = "10.10.10.54:25565"` (+ the other three), `try = ["lobby"]`. The first four deploys did **not** reach that: Velocity exited in 1.6 s over the forced hosts its own default config ships (spike-notes §22), which `systemd` reported only as `restart counter is at 15` / `start-limit-hit`. A second gap turned up from the
+laptop: uCore's default firewalld zone has only ssh and cockpit, so the proxy answered on its own loopback and
+refused the LAN — `tasks/proxy.py` now opens `PROXY_PORT` the way `tasks/gameserver.py` opens 25565.
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit velocity tasks/proxy.py
