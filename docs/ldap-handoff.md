@@ -447,3 +447,18 @@ message is the actual error, read it before re-testing the password.
 - The systemd unit is generated from `[X-Container]`; a drop-in `[X-Container]
   Environment=…` does **not** reach the generated `ExecStart`'s `--env` — to change
   container env, run podman manually.
+
+## 13. 2026-11-30: a different failure, on a rebuilt node (open)
+
+Everything above stays true, but a node created today failed cockpit logins for a reason §11–§12
+never covered: **sssd marks the whole domain offline** when it reuses a pooled LDAPS socket that has
+already died, and PAM then answers `6 (Permission denied)` with `SSSD is offline`. The outpost was
+healthy throughout — and the old nodes hid it, because `cache_credentials = true` meant their logins
+were served from cache during the offline window while a **fresh node's empty cache has nothing to
+fall back to**.
+
+Measured evidence, what was ruled out (including the tempting "the network dropped it", impossible
+on same-host L2), and the upstream map — the matching bug is sssd's
+[#9317](https://github.com/SSSD/sssd/issues/9317), already fixed in the sssd version we run, on a
+different code path — are in **`docs/ldap-sssd-offline-investigation.md`**.
+

@@ -16,6 +16,9 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
   in `docs/superpowers/plans/2026-11-26-fleet-plugin-gitops.md`. Newer than `docs/plan.md` where
   they disagree.
 - `docs/plan.md` — the deployment plan (checkbox-tracked, one task at a time).
+- `docs/ldap-sssd-offline-investigation.md` — **open investigation**: a rebuilt node intermittently
+  refuses LDAP logins because sssd marks the domain offline on a dead pooled LDAPS socket. Measured
+  facts, what was ruled out, and the upstream (sssd/authentik) issue map.
 - `docs/spike-notes.md` — **everything learned the hard way**, organized as
   symptom-recognisable sections. Check it before fighting any infra problem.
 - `docs/ldap-handoff.md` — authentik LDAP setup; current state in §10 (LDAP bind fix) and §11–12 (sssd on the game nodes + cockpit login, incl. all the sssd/cockpit gotchas).
