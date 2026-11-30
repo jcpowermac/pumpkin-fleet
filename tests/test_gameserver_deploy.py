@@ -144,9 +144,9 @@ def pushed(ops, fragment: str) -> str:
 def test_the_verify_unit_is_given_the_volume_root_and_the_container_name():
     ops = deploy_ops("plugins")
     unit = pushed(ops, "/etc/systemd/system/fleet-verify.service")
-    assert "--data-dir /srv/plugins/data " in unit
+    assert "--data-dir /var/srv/plugins/data " in unit
     assert "--container plugins" in unit
-    assert "/srv/plugins/data/plugins" not in unit
+    assert "/var/srv/plugins/data/plugins" not in unit
 
 
 def test_the_deploy_installs_and_enables_the_verify_timer():
@@ -186,12 +186,12 @@ DATA_DEV = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_plugins"
 
 def test_the_data_volume_is_a_mount_unit_and_never_an_fstab_line():
     ops = deploy_ops("plugins")
-    unit = pushed(ops, "/etc/systemd/system/srv-plugins-data.mount")
+    unit = pushed(ops, "/etc/systemd/system/var-srv-plugins-data.mount")
     assert f"What={DATA_DEV}" in unit
-    assert "Where=/srv/plugins/data" in unit
+    assert "Where=/var/srv/plugins/data" in unit
     assert "Type=xfs" in unit
     assert not any("fstab" in command for command in commands(ops)), commands(ops)
-    assert any("systemctl enable --now srv-plugins-data.mount" in c for c in commands(ops))
+    assert any("systemctl enable --now var-srv-plugins-data.mount" in c for c in commands(ops))
 
 
 def test_a_blank_device_is_formatted_and_a_used_one_is_not():
@@ -214,13 +214,13 @@ def test_a_device_holding_another_filesystem_is_refused_not_formatted():
 
 
 def test_a_world_still_on_the_os_disk_stops_the_deploy_before_the_mount():
-    """Mounting an unused zvol over a non-empty /srv/<node>/data would hide that world."""
+    """Mounting an unused zvol over a non-empty /var/srv/<node>/data would hide that world."""
     ops = commands(deploy_ops("plugins"))
     guard = next(i for i, c in enumerate(ops) if "25-migrate-data.sh" in c)
-    assert "mountpoint -q /srv/plugins/data" in ops[guard]
+    assert "mountpoint -q /var/srv/plugins/data" in ops[guard]
     assert ops[guard].index("mountpoint") < ops[guard].index("ls -A")
-    unit = next(i for i, c in enumerate(ops) if "srv-plugins-data.mount" in c and "base64 -d" in c)
-    mount = next(i for i, c in enumerate(ops) if "systemctl enable --now srv-plugins-data.mount" in c)
+    unit = next(i for i, c in enumerate(ops) if "var-srv-plugins-data.mount" in c and "base64 -d" in c)
+    mount = next(i for i, c in enumerate(ops) if "systemctl enable --now var-srv-plugins-data.mount" in c)
     # The unit is installed first (25-migrate-data.sh reads the device out of it) and the
     # guard runs before the mount can hide what it is guarding.
     assert unit < guard < mount
@@ -233,7 +233,7 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
     refusal from `[ -n "$(ls -A …)" ]`, which reads an unreadable dir as an empty one."""
     mount_command = next(
         c for c in commands(deploy_ops("plugins"))
-        if "systemctl enable --now srv-plugins-data.mount" in c
+        if "systemctl enable --now var-srv-plugins-data.mount" in c
     )
     stubs, calls = tmp_path / "bin", tmp_path / "systemctl.log"
     stubs.mkdir()
@@ -246,7 +246,7 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
 
     def run(data_dir: Path):
         calls.unlink(missing_ok=True)
-        command = mount_command.replace("/srv/plugins/data", str(data_dir))
+        command = mount_command.replace("/var/srv/plugins/data", str(data_dir))
         done = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True)
         return done, (calls.read_text() if calls.exists() else "")
 
@@ -254,7 +254,7 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
     empty.mkdir()
     ok, called = run(empty)
     assert ok.returncode == 0, ok.stderr
-    assert "enable --now srv-plugins-data.mount" in called, "the normal first mount must still happen"
+    assert "enable --now var-srv-plugins-data.mount" in called, "the normal first mount must still happen"
 
     world = tmp_path / "world"
     world.mkdir()
@@ -328,7 +328,7 @@ def test_the_mounted_device_must_be_the_one_the_unit_names():
     """The unit file can be rewritten while the active mount stays on the old device: the
     deploy would report success and the node would come back on the wrong disk at next boot."""
     check = next(
-        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /srv/plugins/data" in c
+        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /var/srv/plugins/data" in c
     )
     assert f"readlink -f {DATA_DEV}" in check, check
 
@@ -340,7 +340,7 @@ def run_device_check(tmp_path, findmnt_source: str, unit_device_resolves_to: str
     the unit names — so a string comparison between the two fails on every healthy node.
     """
     check = next(
-        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /srv/plugins/data" in c
+        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /var/srv/plugins/data" in c
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -399,7 +399,7 @@ def test_the_deploy_asserts_the_mount_is_active_before_it_starts_the_container()
     """Fix 4(b): the unit's ConditionPathIsMountPoint is the boot-time guard; this is the
     deploy-time one, and it names the failure instead of letting Paper create a new world."""
     ops = commands(deploy_ops("plugins"))
-    asserted = next(i for i, c in enumerate(ops) if "is-active --quiet srv-plugins-data.mount" in c)
+    asserted = next(i for i, c in enumerate(ops) if "is-active --quiet var-srv-plugins-data.mount" in c)
     started = next(i for i, c in enumerate(ops) if "--user start plugins.service" in c)
     assert asserted < started, ops
     assert "generate a new world" in ops[asserted]
@@ -416,8 +416,8 @@ def test_an_inactive_unit_reports_its_condition_and_the_mount_state_together():
     )
     assert started < diagnosed, ops
     command = ops[diagnosed]
-    assert "srv-plugins-data.mount" in command, command
-    assert "mountpoint -q /srv/plugins/data" in command, command
+    assert "var-srv-plugins-data.mount" in command, command
+    assert "mountpoint -q /var/srv/plugins/data" in command, command
     assert "journalctl --user -u plugins.service" in command, command
     assert command.rstrip().endswith("exit 1"), command
 
@@ -431,7 +431,7 @@ def test_the_pin_is_used_verbatim_when_no_by_id_entry_names_the_node():
         pin_dev=f"/dev/disk/by-id/{slot}",
         by_id=f"scsi-0QEMU_QEMU_HARDDISK_drive-scsi0\n{slot}\n",
     )
-    unit = pushed(pinned, "/etc/systemd/system/srv-plugins-data.mount")
+    unit = pushed(pinned, "/etc/systemd/system/var-srv-plugins-data.mount")
     assert f"What=/dev/disk/by-id/{slot}" in unit, unit
     assert f"test -b /dev/disk/by-id/{slot} && sudo mkfs.xfs /dev/disk/by-id/{slot}" in commands(
         pinned
@@ -441,7 +441,7 @@ def test_the_pin_is_used_verbatim_when_no_by_id_entry_names_the_node():
 def test_the_deploy_fails_when_the_volume_is_not_mounted():
     checks = [c for c in commands(deploy_ops("plugins")) if "is not a mountpoint" in c]
     assert checks, commands(deploy_ops("plugins"))
-    assert f"mountpoint -q /srv/plugins/data" in checks[0]
+    assert f"mountpoint -q /var/srv/plugins/data" in checks[0]
     assert "exit 1" in checks[0]
 
 

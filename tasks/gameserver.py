@@ -81,7 +81,10 @@ if node in proxy.proxy_nodes():
 image = f"{REGISTRY}/{image_name}"
 channel = render_quadlet.channel_for(node)
 ip = host.data.ssh_hostname
-data_dir = f"/srv/{node}/data"
+# Canonical (SRV_ROOT), because the .mount unit below names it in Where= and systemd refuses a
+# mount point that resolves through a symlink — which is what /srv is on uCore.
+srv_root = render_quadlet.pin("SRV_ROOT")
+data_dir = f"{srv_root}/{node}/data"
 unit = f"~/.config/containers/systemd/{node}.container"
 
 # Rootless podman containers die with the SSH session that started them unless
@@ -94,7 +97,7 @@ files.directory(path=data_dir, _sudo=True)
 # disk: a rebuild re-imports scsi0, and a world written there goes with it. The device is
 # resolved from the node's own /dev/disk/by-id entries (the deploy refuses rather than
 # guess), and formatting is allowed only on a device that carries no filesystem at all.
-data_unit = f"srv-{node}-data.mount"
+data_unit = mount.unit_name(data_dir)
 device = mount.data_device(
     node,
     host.get_fact(Command, command="ls -1 /dev/disk/by-id") or "",
@@ -104,7 +107,7 @@ blkid = host.get_fact(Command, command=f"sudo blkid -o export {device} || true")
 # Written before anything else uses it: 25-migrate-data.sh reads the device from this unit.
 _push(
     name=f"Install the {node} data mount unit",
-    text=mount.mount_unit(node, device),
+    text=mount.mount_unit(node, device, srv_root),
     dest=f"/etc/systemd/system/{data_unit}",
     sudo=True,
 )

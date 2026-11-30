@@ -635,3 +635,36 @@ ssh core@10.10.10.52 'timeout 25 podman run --rm --network host -v /srv/velocity
   -e PROXY_SERVERS=lobby=10.10.10.54:25565 -e PROXY_TRY=lobby \
   ghcr.io/jcpowermac/pumpkin-fleet/velocity:stable 2>&1 | head'
 ```
+
+## 23. `Mount path /srv/lobby/data is not canonical (contains a symlink)`
+
+```
+systemd[1]: srv-lobby-data.mount: Mount path /srv/lobby/data is not canonical (contains a symlink).
+systemd[1]: srv-lobby-data.mount: Failed with result 'resources'.
+```
+
+The deploy formats the zvol, writes the `.mount` unit, enables it — and the mount fails on every
+uCore node, so the container never starts. uCore (and Fedora Atomic generally) ships **`/srv` as a
+symlink to `var/srv`**, and a `.mount` unit will not accept a `Where=` that resolves through one.
+
+Two things look like fixes and are not:
+
+| tried | result |
+|---|---|
+| `Where=/var/srv/lobby/data` in `srv-lobby-data.mount` | `Failed to start …: bad unit file setting` — systemd derives a `.mount`'s name from `Where=` and ignores/mis-parses any other pairing |
+| making `/srv` a real directory | `/srv` is in the ostree tree, which is read-only at runtime |
+
+So the mount point, the quadlet's `Volume=` and its `ConditionPathIsMountPoint` all name the
+canonical `/var/srv/<node>/data` (`SRV_ROOT` in `configs/pins.env`), and the unit filename is
+derived from that path by `mount.unit_name()` — never spelled out. `/srv/<node>/data` keeps
+working for everything that is *not* a `.mount` unit (a container bind, `findmnt`, `mountpoint`,
+`ls`), which is why only the unit had to change.
+
+`25-migrate-data.sh` finds the deploy's unit by grepping `Where=` for the canonical path instead of
+naming `srv-<node>-data.mount`, so it survives the next OS that moves the mount point.
+
+Prove any of this in one line, on a node:
+
+```sh
+ls -ld /srv && systemd-analyze condition 'ConditionPathIsMountPoint=/srv/lobby/data'
+```

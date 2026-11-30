@@ -67,12 +67,22 @@ def needs_format(blkid_output: str) -> bool:
     return filesystem_of(blkid_output) is None
 
 
-def mount_unit(node: str, device: str) -> str:
-    """The `.mount` unit for `/srv/<node>/data`.
+def unit_name(data_dir: str) -> str:
+    """The `.mount` filename systemd expects for a mount point — strip the leading `/`, every
+    `/` becomes `-`. systemd derives it from `Where=` and ignores a unit installed under any
+    other name, which is why callers must not spell the name out by hand."""
+    return data_dir.strip("/").replace("/", "-") + ".mount"
+
+
+def mount_unit(node: str, device: str, srv_root: str) -> str:
+    """The `.mount` unit for `<srv_root>/<node>/data`.
 
     systemd derives the unit's filename from `Where=`, so this must be installed as
-    `srv-<node>-data.mount`: under any other name systemd ignores it, the mount never
-    happens, and the container writes the world onto the OS disk.
+    `unit_name(Where)` — under any other name systemd ignores it, the mount never happens, and
+    the container writes the world onto the OS disk. `srv_root` therefore has to be canonical:
+    uCore ships `/srv` as a symlink to `var/srv`, and a `.mount` whose `Where=` resolves
+    through a symlink is refused outright ("Mount path … is not canonical (contains a
+    symlink)"), which aborts the deploy rather than quietly mounting somewhere else.
     """
     # Before=user@1000.service: the container unit is core's user unit and both are siblings
     # under multi-user.target, so without this the mount can come up *after* the user manager
@@ -85,7 +95,7 @@ Before=user@1000.service
 
 [Mount]
 What={device}
-Where=/srv/{node}/data
+Where={srv_root}/{node}/data
 Type=xfs
 
 [Install]

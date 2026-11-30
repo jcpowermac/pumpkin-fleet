@@ -297,9 +297,15 @@ def test_a_zfs_error_that_is_not_a_missing_dataset_is_still_a_refusal(pve):
 
 # --- the world disk on the node -----------------------------------------------------------
 def test_mount_unit_paths():
-    unit = mount.mount_unit("lobby", BY_ID)
+    unit = mount.mount_unit("lobby", BY_ID, "/var/srv")
     assert "What=" + BY_ID in unit
-    assert "Where=/srv/lobby/data" in unit
+    assert "Where=/var/srv/lobby/data" in unit
+    # The filename systemd derives from Where=. uCore ships /srv as a symlink to var/srv, and a
+    # .mount unit whose Where= resolves through a symlink is refused outright ("Mount path … is
+    # not canonical"), so the canonical path and this filename travel together: get only one of
+    # them right and the mount never happens, the container's ConditionPathIsMountPoint never
+    # becomes true, and the deploy dies at its own "is a mountpoint" check.
+    assert mount.unit_name("/var/srv/lobby/data") == "var-srv-lobby-data.mount"
     assert "Type=xfs" in unit
     assert "fstab" not in unit
     # Both units are siblings under multi-user.target, so on a cold boot the mount can come
@@ -424,9 +430,10 @@ elif tool == "systemctl":
     fields = dict(
         line.split("=", 1) for line in text.splitlines() if "=" in line
     )
-    node = unit.split("-")[1]
-    where = os.path.join(os.environ["FLEET_SRV_ROOT"], node, "data")
-    mounts.append([fields["What"], where])
+    # Where= is the mount point, exactly as systemd reads it. Deriving it from the unit's name
+    # instead — which this stub used to do — made the fixture agree with a naming rule the
+    # scripts no longer hardcode, and a fake that agrees with a stale assumption proves nothing.
+    mounts.append([fields["What"], fields["Where"]])
     save()
 else:
     sys.stderr.write(f"unsupported tool: {tool}\\n")
@@ -437,7 +444,9 @@ else:
 class Node:
     def __init__(self, root: Path):
         self.root = root
-        self.srv = root / "srv"
+        # Canonical, the way SRV_ROOT has to be: 25-migrate-data.sh finds the deploy's unit by
+        # the path it mounts, and `readlink -f` on the path under test is what it compares to.
+        self.srv = Path(os.path.realpath(root / "srv"))
         self.data = self.srv / "lobby" / "data"
         (self.data / "world").mkdir(parents=True)
         (self.data / "world" / "level.dat").write_text("a world")
@@ -446,7 +455,9 @@ class Node:
         self.etc.mkdir()
         # The real rendered unit, not a hand-written stand-in: the node's systemd state has to
         # be what the deploy writes, or the fixture can drift from the thing under test.
-        (self.etc / "srv-lobby-data.mount").write_text(mount.mount_unit("lobby", BY_ID))
+        (self.etc / mount.unit_name(str(self.data))).write_text(
+            mount.mount_unit("lobby", BY_ID, str(self.srv))
+        )
         self.bin = root / "bin"
         self.bin.mkdir()
         self.stub = _stub(self.bin, "hoststub", NODE_STUB)
@@ -515,7 +526,7 @@ def test_migration_dry_run_shows_the_commands_and_does_nothing(node):
     # Byte-for-byte, not an entry count: equal counts do not mean a faithful copy.
     assert f"diff -r --no-dereference {node.data} {node.tmp}" in out
     assert f"mv {node.data} {node.aside}" in out
-    assert "systemctl start srv-lobby-data.mount" in out
+    assert f"systemctl start {mount.unit_name(str(node.data))}" in out
     # The preview reads state (that is how it can refuse) and changes nothing.
     assert node.data.joinpath("world", "level.dat").exists()
     assert not (node.srv / "lobby" / "data.pre-zvol").exists()
@@ -591,7 +602,7 @@ def test_migration_reloads_systemd_before_it_starts_the_mount_unit(node):
     assert result.returncode == 0, result.stderr
     calls = node.call_log().splitlines()
     reloads = [i for i, line in enumerate(calls) if line == "systemctl daemon-reload"]
-    starts = [i for i, line in enumerate(calls) if "systemctl start srv-lobby-data.mount" in line]
+    starts = [i for i, line in enumerate(calls) if f"systemctl start {mount.unit_name(str(node.data))}" in line]
     assert reloads and starts, calls
     assert reloads[-1] == starts[-1] - 1, calls
 

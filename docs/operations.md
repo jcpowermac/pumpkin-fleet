@@ -89,7 +89,7 @@ flowchart TB
 flowchart TB
   Q["~/.config/containers/systemd/NODE.container<br/>quadlet user unit = the desired state"]
   AU["podman-auto-update.timer (user)<br/>AutoUpdate=registry"]
-  M["/etc/systemd/system/NODE-data.mount<br/>What=/dev/disk/by-id/FLEET_DATA_DEV<br/>Before=user@1000.service<br/>ConditionPathIsMountPoint on the container"]
+  M["/etc/systemd/system/var-srv-NODE-data.mount<br/>What=/dev/disk/by-id/FLEET_DATA_DEV<br/>Before=user@1000.service<br/>ConditionPathIsMountPoint on the container"]
   ZVOL["/dev/zvol/pool/mcdata/NODE (scsi1)"]
   DATA["/srv/NODE/data  ->  bind mount /data in the container"]
   C["podman container NODE<br/>rootless, uid 1000, --init, stop-timeout 60<br/>ghcr.io/.../IMAGE:CHANNEL<br/>memory limit + JAVA_MEMORY from tasks/gameserver.py"]
@@ -235,7 +235,7 @@ flowchart TB
   A["15-ensure-data-disks.sh --dry-run<br/>create pool/mcdata/NODE, attach as scsi1"]
   B["read the guest device name: ssh core@&lt;ip&gt; ls /dev/disk/by-id"]
   C["set FLEET_DATA_DEV in configs/pins.env, commit"]
-  D["deploy: tasks/gameserver.py<br/>writes NODE-data.mount, formats only a blank zvol,<br/>REFUSES a tree that is data but not mounted"]
+  D["deploy: tasks/gameserver.py<br/>writes var-srv-NODE-data.mount, formats only a blank zvol,<br/>REFUSES a tree that is data but not mounted"]
   E["25-migrate-data.sh NODE on the node as root<br/>stop the server, copy, diff -r verify, rename the old tree to data.pre-zvol"]
   F["re-deploy: the mount is live, the container starts on the zvol"]
   G["20-create-nodes.sh<br/>pre-flight proves migration for every VM it would destroy"]
@@ -245,6 +245,13 @@ flowchart TB
 ```
 
 `data.pre-zvol` is never deleted by the migration script. There is no `rm` in it.
+
+uCore ships `/srv` as a symlink to `var/srv`, and a `.mount` unit refuses a mount point that
+resolves through a symlink ("Mount path … is not canonical"), so the mount, the quadlet's
+`Volume=` and its `ConditionPathIsMountPoint` all name the canonical `/var/srv/<node>/data`
+(`SRV_ROOT` in `configs/pins.env`) — and since systemd derives a `.mount`'s filename from
+`Where=`, the unit is `var-srv-<node>-data.mount`. `/srv/<node>/data` still reaches the same
+directory, so the runbooks and a container bind keep working.
 
 ---
 
@@ -475,7 +482,7 @@ sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing 
 | Symptom | First check | Likely cause |
 |---|---|---|
 | Container not running after a deploy | `systemctl --user status <node>.service`, `systemctl --user show -p ConditionPathIsMountPoint -p ConditionResult <node>.service` | the mount is not active; the container is gated on it |
-| `mountpoint -q` says no, unit exists | `systemctl status <node>-data.mount`, `findmnt /srv/<node>/data` | `FLEET_DATA_DEV` names a device this node does not have |
+| `mountpoint -q` says no, unit exists | `systemctl status var-srv-<node>-data.mount`, `findmnt /var/srv/<node>/data` | `FLEET_DATA_DEV` names a device this node does not have |
 | Deploy says *holds data but is not mounted* | `scripts/fleet/25-migrate-data.sh --dry-run <node>` | the world is still on `scsi0` — expected until §5.8 runs |
 | Plugins missing in-game | `cat /run/fleet-verify.status`, `uv run pyinfra ... tasks/verify.py` | the image is older than the manifest; check the channel tag the node follows |
 | New image, old plugins | `podman inspect --format '{{.ImageName}} {{.ImageDigest}}' <node>` | the node follows `stable` and you only published `stable-next` — promote |

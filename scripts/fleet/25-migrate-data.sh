@@ -34,15 +34,21 @@ esac
 # production always uses the defaults.
 SRV="${FLEET_SRV_ROOT:-/srv}"
 UNIT_DIR="${FLEET_UNIT_DIR:-/etc/systemd/system}"
-unit="srv-$NODE-data.mount"
 data="$SRV/$NODE/data"
+# Find the deploy's .mount unit by the path it mounts, not by a name spelled out here: systemd
+# derives a .mount's filename from Where=, and Where= has to be canonical (on uCore `/srv` is a
+# symlink a .mount unit may not resolve through), so the name is `var-srv-<node>-data.mount` on
+# this OS and something else on the next one. The path is the stable fact.
+canon="$(readlink -f "$data")"
+unit_file="$(grep -lx "Where=$canon" "$UNIT_DIR"/*.mount 2>/dev/null | head -1)"
+[[ -n "$unit_file" ]] \
+  || { echo "no unit in $UNIT_DIR mounts $canon — deploy $NODE first, the deploy writes the mount unit" >&2; exit 1; }
+unit="${unit_file##*/}"
 tmp="$SRV/$NODE/data.tmp"
 aside="$SRV/$NODE/data.pre-zvol"
 
-[[ -r "$UNIT_DIR/$unit" ]] \
-  || { echo "$UNIT_DIR/$unit is missing — deploy $NODE first, the deploy writes the mount unit" >&2; exit 1; }
-device="$(sed -n 's/^What=//p' "$UNIT_DIR/$unit")"
-[[ -n "$device" ]] || { echo "$UNIT_DIR/$unit names no device" >&2; exit 1; }
+device="$(sed -n 's/^What=//p' "$unit_file")"
+[[ -n "$device" ]] || { echo "$unit_file names no device" >&2; exit 1; }
 
 mountpoint -q "$data" \
   && { echo "REFUSE: $data is already a mountpoint — there is nothing to migrate" >&2; exit 1; }
