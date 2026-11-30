@@ -25,7 +25,7 @@ and plans this repo implements.
 | 202 | `plugins` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
 | 203 | `vanilla` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
 | 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G | `neoforge` | `stable` |
-| 205 | `velocity` | 10.10.10.52 | proxy — *not built yet*; `velocity:stable` is not seeded | | |
+| 205 | `velocity` | 10.10.10.52 | proxy — **the code ships, the VM does not exist yet**: `scripts/fleet/30-create-proxy.sh` creates it and `tasks/proxy.py` deploys it | `velocity` | `stable` (channel not seeded yet) |
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
 
@@ -52,6 +52,9 @@ flowchart TB
       T["traefik 10.10.10.10"]
       LEG["100-107 legacy fleet<br/>DO NOT TOUCH"]
     end
+    subgraph PROXYVM["KVM proxy VM — same uCore OS, no data disk"]
+      V205["205 velocity 10.10.10.52<br/>2 cores / 4 GB<br/>/srv/velocity/data on the OS disk"]
+    end
     subgraph VMS["KVM game VMs — uCore (FCOS/OSTree), immutable OS"]
       direction TB
       V201["201 lobby 10.10.10.54"]
@@ -60,17 +63,19 @@ flowchart TB
       V204["204 neoforge 10.10.10.57"]
     end
   end
-  GHCR[("ghcr.io<br/>pumpkin-fleet/papermc :stable :stable-next<br/>pumpkin-os :stable :latest")]
+  GHCR[("ghcr.io<br/>pumpkin-fleet/papermc :stable :stable-next<br/>pumpkin-fleet/velocity :stable<br/>pumpkin-os :stable :latest")]
   GH["GitHub Actions<br/>containers.yml / os.yml / bump-plugins.yml"]
   GIT["this repo<br/>containers/images.json + configs/pins.env"]
   CLIENT["Minecraft client"]
 
   GIT --> GH --> GHCR
   GHCR -."anonymous pull".-> VMS
+  GHCR -."anonymous pull".-> PROXYVM
   ZVOL -."qm set --scsi1 = /dev/zvol/...".-> VMS
   IMG -."import-from=qcow2 (scsi0)".-> VMS
   A -."sssd LDAP bind".-> VMS
-  CLIENT -."10.10.10.5x:25565".-> VMS
+  CLIENT -."10.10.10.52:24587 — the only port a player is sent to".-> V205
+  V205 -."10.10.10.5x:25565 — Velocity modern forwarding,<br/>signed with one shared secret".-> VMS
 ```
 
 ### Inside one node (all four are identical in shape)
@@ -346,6 +351,72 @@ rootless container only in a **privileged** session: the deploy installs
 `/etc/sudoers.d/cockpit-fleet` and `/etc/polkit-1/rules.d/60-cockpit-ops.rules` for the `ops`
 group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 
+### 5.11 Velocity: proxy a node, undo it, rotate the secret
+
+One proxy (VM 205) in front of the game nodes, Velocity **modern forwarding**, and one shared
+secret. `configs/pins.env` decides who is behind it (`PROXY_NODES`), so every recipe below is a
+pin line plus deploys — nothing is hand-edited on a node.
+
+**Proxy a node.** Add its name to `PROXY_NODES` in `configs/pins.env`, commit, deploy it, then
+run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10:
+
+```bash
+uv run pyinfra inventory/hosts.py --limit plugins tasks/gameserver.py
+python3 scripts/mc-ping.py 10.10.10.52 24587      # through the proxy
+ssh core@10.10.10.55 'grep -E "^online-mode=" /srv/plugins/data/server.properties'
+```
+
+A listed node **refuses to deploy** when the proxy's secret cannot be read (`tasks/gameserver.py`
+says so and starts nothing). That is deliberate; fix the proxy, not the refusal. The secret
+itself is pushed as one `Environment=` line in the node's quadlet unit and never printed.
+
+A proxied node's **first boot on a fresh volume** boots once more than you expect: the file that
+holds the secret belongs to the server (or its mod), which writes it only after it has run, so
+the first boot keeps `online-mode=true` and the container restarts into the converged config.
+~20 s, one `RestartCount`, and the log says why (spike-notes §18).
+
+**Roll a node back.** Remove the name from `PROXY_NODES`, commit, redeploy — **and then set
+`online-mode=true` in `/srv/<node>/data/server.properties` by hand**:
+
+```bash
+ssh core@<node-ip> 'sed -i "s/^online-mode=.*/online-mode=true/" /srv/<node>/data/server.properties'
+ssh core@<node-ip> 'systemctl --user restart <node>.service'
+```
+
+The converge deliberately never rewrites the config of a node the fleet has taken out of the
+proxy: your edits are yours, so the stale `online-mode=false` — and the old secret sitting in
+`config/paper-global.yml` or `config/FabricProxy-Lite.toml` — survive a rollback. A rolled-back
+node is unprotected until you make that edit.
+
+**Rotate the forwarding secret.** The secret is generated once on the proxy and read from there
+by every proxied node, so a rotation is a delete and a redeploy of everything that holds a copy:
+
+```bash
+ssh core@10.10.10.52 'rm /srv/velocity/data/forwarding.secret'
+uv run pyinfra inventory/hosts.py --limit velocity tasks/proxy.py
+uv run pyinfra inventory/hosts.py --limit <node> tasks/gameserver.py   # for every name in PROXY_NODES
+```
+
+Until the last deploy finishes, that node's players are kicked: the proxy signs with the new
+secret and the backend still checks the old one.
+
+**The proxy's VM was rebuilt.** `qm destroy 205 --purge` takes `velocity.toml` and the secret
+with the OS disk — 205 has no data zvol by design, because there is no world to keep there.
+`30-create-proxy.sh` therefore refuses to destroy it. After a rebuild the secret is regenerated,
+so redeploy every node in `PROXY_NODES`; until you do, every player is kicked with *invalid
+forwarded data* and the proxy's log fills with per-attempt refusals.
+
+**What protects a proxied node** is the forwarding secret: a client that connects straight to
+`10.10.10.5x:25565` is rejected by the backend's forwarding check (Paper says
+`Invalid velocity message received`). A direct **status** ping still answers — that endpoint is
+unauthenticated by design, and closing the port is a firewall/NAT decision that lives outside
+this repo. `python3 scripts/mc-ping.py <node-ip> 25565` answering is not a finding.
+
+```bash
+python3 scripts/mc-ping.py 10.10.10.52 24587                     # the proxy itself
+sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing the pins produced
+```
+
 ---
 
 ## 6. Command reference
@@ -369,6 +440,7 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |
 | `tasks/proxy.py` | laptop via pyinfra | deploy the Velocity proxy on VM 205, generate the forwarding secret |
+| `python3 scripts/mc-ping.py <ip> <port>` | laptop | a Minecraft status ping — proves the port answers, nothing about who can log in |
 | `gh workflow run containers.yml -f image=X [-f digest=...]` | laptop | force-rebuild, or promote/roll back a channel |
 | `gh workflow run os.yml -f digest=...` | laptop | promote/roll back `pumpkin-os:stable` |
 

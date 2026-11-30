@@ -19,7 +19,7 @@
 - **IP plan (fixed):** Traefik `.10`, Velocity `.52`, authentik `.53`, lobby `.54`, plugins `.55`, vanilla `.56`, NeoForge `.57`. Spike VM uses `.99` (temporary).
 - **VMID allocation:** 190 = spike/golden uCore (becomes template), 201 = lobby, 202 = plugins, 203 = vanilla, 204 = NeoForge. 150 = authentik LXC. Existing: 101 velocity, 106 traefik (LXC).
 - uCore stream: `ghcr.io/ublue-os/ucore:stable` (tag at spike time: `stable-20261122`; always pin the exact tag the golden VM ends on and record it).
-- NeoForge server: 4 GiB heap, Velocity protocol via NeoForge Connector (fabric), server port 24567.
+- NeoForge server: 4 GiB heap, **now** pinned to `26.2.0.95` (MC 26.2, to match Proxy Compatible Forge — the loader and that mod move together, containers/README.md) and it speaks Velocity **modern forwarding** through Proxy Compatible Forge, not a fabric connector. Its backend port is **25565** like every other node; `24587` is the proxy's listen port, which is where clients go.
 - Omada edge forwards (only two): 443 → `10.10.10.10` (Traefik), 24587 → `10.10.10.52` (Velocity). authentik is **not** publicly exposed.
 - authentik is the sole IdP; OPanel authenticates via OIDC against it; ops access (Cockpit/SSH) via sssd + LDAPS outpost on authentik.
 - Game servers are **pets**: long-lived, pinned versions, rollback-able OS updates. No golden-template drift policy beyond the initial clone.
@@ -271,6 +271,8 @@ Add forward 443 → `10.10.10.10` (24587 comes in Task 5). Verify from outside: 
 
 ### Task 5: Velocity (LXC 101) → 10.10.10.52
 
+> **SUPERSEDED 2026-11-30 by `docs/superpowers/plans/2026-11-30-velocity-integration.md` — the proxy is a container on the new VM 205, not this LXC.** Everything here hand-edits `velocity.toml` on legacy LXC 101, which AGENTS.md forbids touching (100–107 are the stack being replaced). The proxy's `[servers]` body is now generated from `configs/pins.env` (`PROXY_SERVERS`, `PROXY_TRY`) and converged by the image's entrypoint; the port split is clients → `10.10.10.52:24587`, proxy → `10.10.10.5x:25565`.
+
 **Files:**
 - On pve3: `/etc/pve/lxc/101.conf` (IP change .20 → .52)
 
@@ -410,7 +412,7 @@ Configure OPanel OIDC (issuer = authentik provider from Task 3 Step 3, client pe
 
 Verify: browser flow — panel URL → authentik login → back to panel; a user **not** in that server's list has no access; 5–10-user self-service: users can claim accounts in authentik (group join request) — confirm the group-request flow works for one test user.
 
-- [ ] **Step 6: Update Velocity**
+- [ ] **Step 6: Update Velocity** — **SUPERSEDED 2026-11-30:** this step hand-edits `velocity.toml` on legacy LXC 101 (forbidden, see Task 5's banner). The routing it describes is produced instead by `tasks/proxy.py` writing `Environment=PROXY_SERVERS=…` into VM 205's quadlet unit, and "all 4 servers appear behind Velocity" is `sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml` plus `python3 scripts/mc-ping.py 10.10.10.52 24587`.
 
 Add the 4 real servers to Velocity's `velocity.toml` (correct IPs/ports; NeoForge with fabric protocol), restart, `qm`-less check: `curl`/mc ping via Velocity `.52:24587` lists all 4.
 
