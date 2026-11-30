@@ -228,5 +228,73 @@ handling.
       socket close and get OpenLDAP's own error text (~1 h passive; recurs ~2×/h; needs no password).
 - [ ] Check upstream `master` for whether the result-reading path (`sdap_process_result`) gained the
       same retry that #9577 gave the TLS-start path; if not, file the report above.
+- [x] Try the cheap config knobs first and measure them (§11) — applied on lobby only.
 - [ ] Decide on §6.1–6.4 and apply via `templates/fleet.ign.butane` + `tasks/gameserver.py`, with
       tests, so the next rebuilt node cannot come up with a silently broken domain.
+
+## 11. Tried first: the cheap knobs, measured (2026-11-30, lobby only)
+
+Applied on the canary as a **drop-in**, because sssd reads `/etc/sssd/conf.d/*.conf` and this leaves
+the file the Ignition template owns untouched (`sssctl config-check` reports
+`Used configuration snippet files: 1`):
+
+```
+# /etc/sssd/conf.d/fleet-ldap.conf   (mode 0600, root)
+[domain/ldap.goauthentik.io]
+ldap_offline_timeout = 5
+offline_timeout = 5
+ldap_connection_idle_timeout = 60
+ldap_connection_expire_offset = 120
+```
+
+Why these four: `ldap_connection_idle_timeout` (default **900**) makes sssd release a cached
+connection once it has been idle that long — recycle it before anything else can kill it, which is
+the failure we actually see; `ldap_connection_expire_offset` (default **0**) spreads the 900 s
+expiry so nodes don't reconnect in lockstep (the reason upstream has a "randomize it" request); the
+two offline timeouts shrink the denial window. **None of these appear in the man page** — the names
+and defaults came from the 2.13 source (`src/providers/ldap/ldap_opts.c`, the idle timer lives in
+`sdap_id_op.c`), and `config-check` accepts them.
+
+**Method, and a trap worth recording.** Inject a fault with nftables (`reject` on both new and
+established traffic to 10.10.10.53:6636 in the node's output chain), force one live LDAP round trip
+with `sss_cache -u jcallen; getent passwd jcallen`, then remove the rule and poll. The first run was
+garbage: **line 3 of `sssctl domain-status` output is "Active servers…"**, not the status — parse
+`^Online status:` or you will report confident nonsense (that run claimed 20 s to offline / 253 s to
+recover; both were just loop timeouts). The domain did in fact go offline **1 s** after a live lookup
+hit a dead socket.
+
+| case | fault cleared → `Online status: Online` |
+|---|---|
+| default config | **62 s** |
+| drop-in above | 18 s, 23 s, 32 s, 9 s — variable |
+| default, NSS traffic every 2 s | 18 s — *user activity does not speed recovery* |
+| `sssctl online` | not a subcommand in sssd 2.13; there is no "come back now" lever short of restarting sssd |
+
+This is a **synthetic** version of the bug: here I killed the socket on purpose, so it measures
+recovery, not the trigger.
+
+### So does "just log in twice" work?
+
+**Not back to back.** While the domain is offline sssd does not contact the server at all — that is
+what offline mode means — so a second attempt is refused identically (`6 (Permission denied)`), and
+on a rebuilt node `cache_credentials` cannot rescue it because the cache is empty. Practically:
+
+- today, the rule is **wait ~30 s, then retry** (it was ~60 s before the drop-in);
+- a retry inside the window just burns another round trip and looks like "the password is wrong";
+- on the old nodes this was invisible, because their cached credentials served the login during the
+  same window — which is precisely why a rebuilt node is the first thing to expose it.
+
+### What this did and did not buy
+
+Roughly 2–3× off the outage, and possibly fewer dead-socket reuses once the idle recycle has been
+running long enough to judge. It is **not** a fix: the denial window is still nonzero, and the
+idle timer was only proven to cover the id-connection cache, not necessarily the long-lived
+*enumeration* connection that was implicated in §3 — at `debug_level = 6` the lines
+`idle timeout is 60` and `Connection has reached idle timeout, releasing it` will show which is
+which. Prevention (§5's capture, then a real answer to who kills the socket) is still the work.
+
+Revert on lobby: `sudo rm /etc/sssd/conf.d/fleet-ldap.conf && sudo systemctl restart sssd`.
+After the change, lobby is healthy: domain `Online`, `getent passwd jcallen` → `2007:29163`,
+backend answers on `25565`, panel `200` on `3000`, proxy answers on `24587`, no leftover nftables
+state, and no change to CT 150 or the template.
+
