@@ -67,6 +67,10 @@ hasnt "$toml" 'bind = "0.0.0.0:25565"' "converge_bind: the shipped bind port sur
 has "$toml" 'lobby = "10.10.10.54:25565"' "converge_servers: the lobby entry from PROXY_SERVERS is missing"
 hasnt "$toml" 'factions = "127.0.0.1:30067"' "converge_servers: the sample factions entry survived"
 hasnt "$toml" 'minigames = "127.0.0.1:30068"' "converge_servers: the sample minigames entry survived"
+# Velocity 4 refuses to boot at all over a forced host naming a backend it does not have, and
+# the config it ships names examples. The fleet has no DNS names in front of the proxy.
+hasnt "$toml" 'example.com' "converge_forced_hosts: a forced host from the shipped default survived — that alone stops the proxy from starting"
+has "$toml" '[forced-hosts]' "converge_forced_hosts: the section disappeared instead of being emptied"
 has "$toml" 'try = ["lobby"]' "converge_try: try was not rewritten from PROXY_TRY"
 has "$toml" 'player-info-forwarding-mode = "modern"' "converge_forwarding: forwarding is not modern — every player would get an offline UUID"
 hasnt "$toml" 'player-info-forwarding-mode = "NONE"' "converge_forwarding: the shipped NONE survived"

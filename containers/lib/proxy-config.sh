@@ -88,6 +88,14 @@ BEGIN {
     emitbody()
     skip = 1
     sawservers = 1
+  } else if ($0 == "[forced-hosts]") {
+    # Velocity 4 will not start over a forced host naming a backend that does not exist, and the
+    # config it ships names examples. This fleet has no DNS names in front of the proxy, so the
+    # section is emptied rather than left as shipped — and emptied on every boot, because the
+    # shipped example survives in any velocity.toml written before this ran.
+    print "# None on purpose: the fleet routes with /server, and a forced host naming a"
+    print "# backend that does not exist stops Velocity from starting at all."
+    skip = 1
   } else {
     skip = 0
   }

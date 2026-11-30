@@ -607,3 +607,31 @@ or absent, and it answers for a server in offline mode. It proves the port is bo
 server finishes its handshake — nothing about who can log in. The two checks that do mean
 something are the files (`grep -E '^online-mode' /srv/<node>/data/server.properties` and the
 owned config's secret) and a real client login (docs/operations.md §Day-2: Velocity).
+
+## 22. `Your configuration is invalid` 1.6 s into the proxy's first start
+
+```
+[18:50:20 ERROR]: Server 'minigames' for forced host 'minigames.example.com' does not exist
+[18:50:20 ERROR]: Your configuration is invalid. Velocity will not start up until the errors are resolved.
+```
+
+The quadlet unit looks healthy and `restart counter is at 15` → `start-limit-hit`, so the failure
+reads like an infra problem. It is the config: Velocity 4 **refuses to boot** over a forced host
+that names a backend it does not have, and `default-velocity.toml` — extracted from the jar, which
+is what `/srv/velocity/data/velocity.toml` gets seeded from — ships examples
+(`minigames.example.com`, `factions.example.com`, `lobby.example.com`).
+
+**`converge_velocity_toml` now empties `[forced-hosts]` on every boot.** It cannot be fixed once by
+hand: the section survives in any `velocity.toml` written before the fix, so the converge has to
+strip it for existing volumes too, which is the whole reason the fleet converges the file instead
+of rendering it. A fleet with real DNS names in front of the proxy would set forced hosts here
+instead of emptying them.
+
+Reproduce in two seconds, without systemd in the way:
+
+```sh
+ssh core@10.10.10.52 'timeout 25 podman run --rm --network host -v /srv/velocity/data:/data:Z \
+  -e JAVA_MEMORY=1G -e PROXY_BIND=0.0.0.0:24587 \
+  -e PROXY_SERVERS=lobby=10.10.10.54:25565 -e PROXY_TRY=lobby \
+  ghcr.io/jcpowermac/pumpkin-fleet/velocity:stable 2>&1 | head'
+```

@@ -131,13 +131,13 @@
   },
   {
     "name": "velocity",
-    "version": "4.3.1-45-p1",
+    "version": "4.3.1-45-p2",
     "args": {
       "VELOCITY_VERSION": "4.3.1-45",
       "VELOCITY_SHA256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75"
     },
     "plugins": [],
-    "_note": "The proxy version is unchanged; the -p1 is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag."
+    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag."
   },
   {
     "name": "fabric",
