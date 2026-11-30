@@ -41,7 +41,7 @@ def deploy_ops(
     blkid: str = "",
     pin_dev: str | None = None,
     by_id: str | None = None,
-    proxy_nodes: list[str] | None = None,
+    proxy_nodes: list[str] | None = [],
     secret: str | None = "deadbeef",
     collected: list | None = None,
 ) -> list[tuple[str, dict]]:
@@ -49,6 +49,9 @@ def deploy_ops(
 
     `proxy_nodes` is `PROXY_NODES` and `secret` what reading the proxy's forwarding secret
     returns — None for a proxy whose secret cannot be read, which is the case that must stop a
+    deploy. It defaults to *nothing proxied* rather than to `configs/pins.env`: the real value
+    makes this suite reach the live proxy over ssh, so a proxied node passes on an operator's
+    laptop and fails in CI, where 10.10.10.52 is unreachable. A test about proxying says so.
     deploy. `collected` receives the ops emitted before an exception, so a refusal can be
     asserted to have started nothing.
 
