@@ -477,6 +477,8 @@ Then `podman logs --since 5m <node> | grep -i opanel` should show the version yo
 | `scripts/fleet/mount.py` | imported | by-id device resolution, `needs_format`, the `.mount` unit |
 | `scripts/fleet/reboot-gate.py` | node | decides whether a staged OS update may reboot this node |
 | `scripts/fleet/verify-plugins.py` | node | compares loaded jars with the image's declared set, writes `/run/fleet-verify.status` |
+| `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`) via the community-scripts installer; **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
+| `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, `traefik validate` before restarting; the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |

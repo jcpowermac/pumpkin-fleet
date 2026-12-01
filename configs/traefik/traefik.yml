@@ -1,0 +1,41 @@
+# traefik static config for the fleet edge (LXC 106). Deployed by scripts/fleet/40-deploy-edge.sh,
+# which substitutes ${ACME_EMAIL} from CT 150:/root/acme-email — the committed file never carries an
+# address. Design: docs/superpowers/specs/2026-11-30-edge-day-one-design.md.
+
+entryPoints:
+  # 80 arrives from the NAT and exists for two things only: the HTTP-01 challenge (which traefik
+  # answers ahead of the redirect) and a permanent 301. No router is ever attached to it, so nothing
+  # is served over cleartext.
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+certificatesResolvers:
+  le:
+    acme:
+      email: ${ACME_EMAIL}
+      storage: /etc/traefik/acme.json
+      caServer: https://acme-v02.api.letsencrypt.org/directory
+      # HTTP-01, not DNS-01: the operator opened 80 and declined a DNS provider. It cannot issue a
+      # wildcard, so certificates are per router and every served name lands in CT logs.
+      httpChallenge:
+        entryPoint: web
+
+log:
+  level: INFO
+accessLog: {}
+
+# Deliberately absent: api, api.dashboard, ping. `traefik validate` will not catch a dashboard being
+# switched on, so tests/test_edge_config.py asserts they stay out, and operations.md checks 8080 is
+# closed — the community-scripts installer's own default config listens there.

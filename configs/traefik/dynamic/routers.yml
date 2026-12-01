@@ -1,0 +1,38 @@
+# Fleet edge routes. Deployed by scripts/fleet/40-deploy-edge.sh — `--with-routers` only, because a
+# router here is a published service, and no router may reach authentik until its MFA is required.
+#
+# HTTP-01 cannot issue a wildcard, so each router gets its own certificate (`certResolver: le`).
+# Nothing in this file carries `forwardAuth`: authentik gates nothing at the edge yet, which is the
+# whole point of day one (docs/superpowers/specs/2026-11-30-edge-day-one-design.md).
+
+http:
+  routers:
+    authentik:
+      rule: Host(`auth.schcal.org`)
+      entryPoints: [websecure]
+      service: authentik
+      tls:
+        certResolver: le
+      middlewares: [security, auth-ratelimit]
+
+  services:
+    authentik:
+      loadBalancer:
+        servers:
+          - url: "http://10.10.10.53:9000"
+
+  middlewares:
+    security:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        contentTypeNosniff: true
+        referrerPolicy: strict-origin-when-cross-origin
+    auth-ratelimit:
+      # A login page is the thing worth slowing down once it is on the public internet. Values are
+      # starting points, not policy — see the design's "Calls I made".
+      rateLimit:
+        average: 10
+        burst: 30
+        period: 1s
