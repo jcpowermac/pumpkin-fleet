@@ -1,0 +1,99 @@
+# Edge + opening the fleet: handoff
+
+Date: 2026-11-30. State below was measured on pve3 in this session, not assumed.
+Design: `docs/superpowers/specs/2026-11-30-edge-day-one-design.md` (includes the *Amendment at
+implementation* — read it before the design's prose, it supersedes it in three places).
+Plan: `docs/superpowers/plans/2026-11-30-edge-day-one.md`. Runbook: `docs/operations.md` §6.1.
+Commits: `b59ec11` `1a9e1e4` `20b702b` `442fc3a`.
+
+## What exists and is running
+
+| | |
+|---|---|
+| LXC 106 `traefik` | unprivileged, `onboot: 1`, `features: nesting=0`, no `mp0:`, 1 vCPU / 1024 MB / 4 GB on `pool`, `10.10.10.10/24` via `vmbr1`, **no sshd** |
+| traefik | **3.8.0** (`sha256 266f4b02…742bd6`) at `/usr/local/bin/traefik`, pinned by `TRAEFIK_VERSION` in `configs/pins.env`; unit runs as user `traefik` with `CAP_NET_BIND_SERVICE`, `ProtectSystem=strict`, `NoNewPrivileges` |
+| Listeners | `*:80`, `*:443` only (postfix on `127.0.0.1:25`). No dashboard: `api`/`ping` absent from the static config, `:8080` closed |
+| Routes | one: `auth.schcal.org` → `http://10.10.10.53:9000` (authentik), with `security` (HSTS/nosniff) and `auth-ratelimit` (10/s avg, 30 burst) middlewares |
+| Certificates | production Let's Encrypt, HTTP-01. `auth.schcal.org` SAN-verified, expires 2027-03-01, renews automatically |
+| State on the box | `/etc/traefik/{traefik.yml,traefik.yml.prev,dynamic/routers.yml,acme.json}`. `acme.json` 0600 `traefik:traefik`, 15 980 bytes = **the LE account key and every leaf** |
+| ACME address | `CT 150:/root/acme-email` (0600), substituted at deploy. **Never in git** — `git grep letsencrypt@gmail` must stay empty |
+| NAT | 80 and 443 → `10.10.10.10`: **proven from the internet** (LE validated, browser test). 24587/25565 → Velocity: **not forwarded** |
+| Players | cannot connect: `98.250.15.60:24587` is closed. Lobby runs `online-mode=false` and `25565` is *not* exposed, which is the only reason that is safe |
+| Worlds | `pool/mcdata/lobby` (40.6 G used) — **0 snapshots, 0 backup jobs** |
+
+### Re-verify in 60 seconds
+
+```bash
+python3 -m pytest -q                                              # repo green
+ssh root@172.31.12.99 pct exec 106 -- ss -tlnp                     # 80/443 only
+ssh root@172.31.12.99 pct exec 106 -- journalctl -u traefik -n 30 --no-pager
+echo | openssl s_client -connect auth.schcal.org:443 -servername auth.schcal.org 2>/dev/null \
+  | openssl x509 -noout -issuer -dates -ext subjectAltName          # "Let's Encrypt", not (STAGING)
+curl -sI -m 8 http://auth.schcal.org/ | head -1                    # 308
+python3 scripts/mc-ping.py 98.250.15.60 25565                      # what players will hit
+ssh root@172.31.12.99 'zfs list -t snapshot -H -o name | grep -c mcdata'   # worlds backed up? (0 today)
+```
+
+## Decisions and overrides taken this session
+
+- **community-scripts' installer was abandoned.** Its confirmation reads `/dev/tty`, so over ssh it exits
+  `User exited script` and creates nothing. `35-create-edge.sh` builds the container itself and installs a
+  **pinned, sha256-verified** GitHub-release binary — two things the installer cannot do (it takes `latest`).
+- **`validate` does not exist in traefik 3.8's CLI** (only `version`, `healthcheck`). `40-deploy-edge.sh`
+  checks a config by starting it: the previous file is kept at `traefik.yml.prev` and restored if the unit
+  is not `active` 2 s later. A config error under `Restart=always` would otherwise loop silently.
+- **`openssh-server` is removed at build.** `pct exec` is the administration path.
+- **`--with-routers` is now reversible.** Omitting the flag deletes `dynamic/routers.yml` (certs are kept).
+  Before this, the flag could add exposure and not remove it. **Unpublish = `scripts/fleet/40-deploy-edge.sh`
+  with no arguments.**
+- **The MFA gate was overridden by the operator.** The design required TOTP + required MFA before publishing
+  authentik's login page; `auth.schcal.org` went out **single-factor** by operator decision. Recorded in the
+  spec's Status and in the plan (Task 5 stays open). The page is now serving a **1-year HSTS with
+  `includeSubDomains; preload`** — if the cert ever breaks, browsers refuse the host with no bypass except
+  `chrome://net-internals/#hsts`.
+- **HTTP-01 cannot issue before a router exists.** Cert and exposure therefore arrive in the same second,
+  which is why the gate was placed where it was. Prove the ACME path on a **throwaway published name**
+  (`www.schcal.org`) with `--staging`, then delete the probe router and `acme.json` so production starts clean.
+  That was done; it cost no production rate limit.
+
+## Open work, in order
+
+| # | What | Owner | Note |
+|---|---|---|---|
+| 1 | **NAT the game port**: external **25565** TCP+UDP → `10.10.10.52:24587`. Using 25565 outside means players type `mc.schcal.org` (Squarespace has no SRV records, so an external 24587 forces `mc.schcal.org:24587`). | operator | verify with `scripts/mc-ping.py 98.250.15.60 25565` |
+| 2 | **Back up the worlds.** `zfs snapshot` on `pool/mcdata/*` + a copy **off this pool**. The trap: `vzdump 201` captures the disposable OS disk only — the worlds are a separate ZFS volume, so a PVE backup does **not** cover them. Same-pool snapshots survive `rm -rf`, not a dead disk. | assistant, once a destination is named | |
+| 3 | **Whitelist.** `white-list=true`, `whitelist.json` empty, `enforce-whitelist=false` (so OPs bypass). Add names or generate the file. | operator | this is the "let people on" action itself |
+| 4 | **Cap `max-players`.** It is 20 as a config line, not a measurement; capacity work is parked in `docs/capacity-test-research.md`. | operator | |
+| 5 | **MFA on the authentik admin** (plan Task 5): TOTP + require MFA, or unpublish. Then re-decide whether the page keeps its HSTS header set. | operator | protects the admin, not the players |
+| 6 | **Block `/if/admin/` at the edge from outside.** authentik's admin console is served on the same public host as the login page. ~10 lines in `routers.yml`. Highest-value part of "hide what this is"; branding/CSS changes are cosmetic next to it. | assistant | |
+| 7 | **Backup coverage for CT 106.** `acme.json` holds the LE account key; the container is in no backup job. Losing it means a fresh account + re-issuing every hostname under per-account rate limits. | operator | `vzdump 106 --storage <store> --mode snapshot` |
+| 8 | Authentik **embedded-proxy outpost** with `authentik_host: https://auth.schcal.org` + a `fleet-forward-auth` provider. No route uses forwardAuth yet. UI work: the API token in CT 150 is **expired**. | operator + assistant | design step 5 |
+
+**Deliberately not done:** OPanel OIDC wiring (held — its HTTPS prerequisite is now met); forwardAuth on
+any route; nodes 202–204; authentik's move to a VM (gated on a tested `pg_dump` and on
+`docs/ldap-sssd-offline-investigation.md`); `inventory/hosts.py` (the edge is managed with `pct`, not
+pyinfra, so there is no inventory host — add one when something deploys to it).
+
+**Separate finding, still open:** `/srv/lobby/data/opanel/INITIAL_ACCESS_KEY.txt` is world-readable on the
+lobby node; operations.md says to delete it after first use.
+
+## Traps that cost time this session (symptom → cause)
+
+| Symptom | Cause / fix |
+|---|---|
+| community-scripts prints `User exited script`, nothing created | confirmation reads `/dev/tty`; needs a PTY. Don't automate it — see decisions |
+| `apt-get install traefik` → *Unable to locate package* | Debian 13 has no traefik package; it's a GitHub release binary |
+| `pct push 106 /local/path …` → *failed to open … for reading* | `pct push` reads paths **on pve3**. `scp` to `/var/tmp` first, then remove the copy (it carries the ACME address) |
+| `Failed to exec "traefik"` under `pct exec` | `pct exec`'s PATH lacks `/usr/local/bin`; use the absolute path |
+| `command not found: validate` | traefik 3.8 has no `validate` subcommand |
+| `Host(): no args for matcher Host` in the log | nested-quote mangle: `bash -c "…Host(\`x\`)…"` eats the backticks. Use `pct exec 106 -- bash -s <<'EOS'` (AGENTS.md says the same) |
+| `find / -name server.properties` finds nothing on a game node | the world is a **separate mount** (`/var/srv/lobby/data` on `/dev/sdb`); `-xdev` (or the root search) won't cross into it |
+| login page reachable, but nobody can join Minecraft | `white-list=true` with an empty `whitelist.json`, and no game-port forward. Both look like "the server is down" |
+| `authentik` API returns HTML | needs `Accept: application/json` (AGENTS.md). `/api/v3/health/` is 404 on this authentik version — its own 404 page, not an edge problem |
+| LAN test passes, service is actually broken | split DNS/hairpin: `98.250.15.60` answers from inside. Check the game port and every route from outside |
+
+## Contact surface, if you only read one line
+
+`auth.schcal.org` is a **single-factor** login page for the system that controls SSH to every game node,
+published on the public internet with a valid certificate; the worlds have **no backups**; and players
+cannot yet connect because the game port is not forwarded.

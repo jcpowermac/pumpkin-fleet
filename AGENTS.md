@@ -9,6 +9,9 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 ## Read first
 
 - `docs/operations.md` — **the operator guide**: fleet table, infrastructure and state diagrams
+- `docs/edge-handoff.md` — **live state and open work, 2026-11-30**: the edge (LXC 106) as built, the
+  MFA-gate override, what is and isn't reachable from the internet, and the ordered list for letting
+  players in (including that the worlds have no backups). Start here before touching the edge.
   (Mermaid), day-2 runbooks, command reference, what the tooling refuses to do. Start here for
   anything that is a *how do I* question.
 - `docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md` — the current fleet design
