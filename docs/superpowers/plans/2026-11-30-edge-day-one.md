@@ -12,7 +12,14 @@
 
 ## Status (2026-11-30)
 
-**Tasks 1–4 done. Task 5 is the operator's and nothing past it has been done.**
+**Tasks 1–4 done. Task 5 was skipped by the operator, and Task 6's route is live.**
+
+`auth.schcal.org` has been published with a **production** certificate (issuer `CN=YR2`, SAN
+`DNS:auth.schcal.org`, 90 days) without TOTP/MFA being enrolled — an explicit operator decision, so
+the login page is single-factor and reachable from the internet. Task 5 stays open: enroll TOTP and
+require MFA, or stop publishing. `scripts/fleet/40-deploy-edge.sh` with no flags now *removes*
+`/etc/traefik/dynamic/routers.yml`, so "unpublish" is one command and does not depend on remembering
+where the file lives.
 
 - **1 Pins, 2 `35-create-edge.sh`, 3 `configs/traefik` + `40-deploy-edge.sh`** — as written, with the
   three deltas below. `tests/test_edge_create.sh` stubs `ssh` and covers: an existing 106 is refused
@@ -40,10 +47,13 @@ implementation*, which is the authority):
 3. `openssh-server` is removed at build time (the plan's own architecture line already said the container
    has no sshd; the Debian standard image disagrees until you take it out).
 
-**To finish 5–7:** operator enrolls TOTP and requires MFA on the authentik user → `40-deploy-edge.sh
---with-routers` → prove `auth.schcal.org` from *outside* the LAN with a **production** issuer (run the
-`--staging` probe first) → then the embedded-proxy outpost and `fleet-forward-auth` provider in authentik,
-unused by any route. The ACME address lives in `/root/acme-email` on CT 150 (0600) and in no commit.
+**Proven before publishing** (on `www.schcal.org`, a name that already pointed here and served
+nothing, with the staging CA so no production rate limit was spent): Let's Encrypt reached in through
+the NAT on port 80, the challenge beat the `web → websecure` redirect, and a certificate was issued and
+served for the SNI. The probe router was deleted and `acme.json` removed, so production started clean.
+
+**Remaining (Task 7):** the embedded-proxy outpost with `authentik_host: https://auth.schcal.org` and a
+`fleet-forward-auth` provider, which no route uses yet — that is what OPanel and future routes attach to. The ACME address lives in `/root/acme-email` on CT 150 (0600) and in no commit.
 
 ## Global Constraints
 

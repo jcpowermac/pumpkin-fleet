@@ -2,8 +2,13 @@
 
 Date: 2026-11-30
 Status: **approved and implemented, 2026-11-30.** LXC 106 (`traefik`, `10.10.10.10`) is created and
-serving 80/443 with no routers; `auth.schcal.org` has no router yet — the MFA gate in step 4 of
-*Rollout* has not passed. Where this document describes the approved design it stays as approved;
+serving 80/443. **`auth.schcal.org` is published with a production Let's Encrypt certificate**, and
+the MFA gate in step 4 of *Rollout* did **not** pass first: the operator chose to publish the IdP
+login page behind a single factor rather than wait for TOTP enrollment. That is their call on their
+fleet, recorded here because the design made it a hard gate and because the exposure is the kind you
+cannot quietly undo (the hostname is in Certificate Transparency logs, and browsers were served a
+one-year `strict-transport-security: … includeSubDomains; preload` header on that host). Retract with
+`scripts/fleet/40-deploy-edge.sh` (no flags) — it deletes `routers.yml` and stops publishing. Where this document describes the approved design it stays as approved;
 where the build turned out differently, the amendment below says so.
 
 ## Amendment at implementation (2026-11-30)

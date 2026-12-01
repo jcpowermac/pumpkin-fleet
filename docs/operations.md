@@ -512,6 +512,10 @@ ssh root@172.31.12.99 pct exec 106 -- journalctl -u traefik -n 50 --no-pager
 `issuer` must name **Let's Encrypt**, not *Let's Encrypt (STAGING)* — a staging leaf works in browsers
 that carry the ISRG test root and fails everywhere else.
 
+**Unpublish in one command.** `scripts/fleet/40-deploy-edge.sh` with no flags deletes
+`/etc/traefik/dynamic/routers.yml`; certificates stay in `acme.json` (harmless, and they stop renewing
+once no router asks for them). Use it if the IdP must come off the internet in a hurry.
+
 **Renewals need no action:** the ACME resolver renews at 30 days remaining and checks every 12h. The
 Let's Encrypt expiry email is the canary that renewals stopped (a router without `certResolver`, port 80
 not arriving, a hostname pointed at an old host). Answer the email.

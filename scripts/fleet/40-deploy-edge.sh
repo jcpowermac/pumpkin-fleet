@@ -46,6 +46,7 @@ if ((DRY_RUN)); then
   echo "  pct exec $VMID_TRAEFIK -- systemctl cat traefik | grep ExecStart   # must read $STATIC"
   echo "  scp rendered config + routers -> $PVE_HOST:/var/tmp/, then pct push into $VMID_TRAEFIK, then rm"
   echo "  pct push $VMID_TRAEFIK /var/tmp/edge-traefik.yml $STATIC"
+  ((WITH_ROUTERS)) || echo "  rm $DYNAMIC_DIR/routers.yml, if present   # no --with-routers means no published route"
   echo "  systemctl restart traefik; if it is not active 2s later, restore the previous config and fail"
   echo "  pct exec $VMID_TRAEFIK -- systemctl restart traefik"
   exit 0
@@ -85,6 +86,13 @@ scp -q "$RENDERED" "${PVE_HOST}:/var/tmp/edge-traefik.yml"
 if ((WITH_ROUTERS)); then
   scp -q "$REPO/configs/traefik/dynamic/routers.yml" "${PVE_HOST}:/var/tmp/edge-routers.yml"
   ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" /var/tmp/edge-routers.yml "$DYNAMIC_DIR/routers.yml"
+else
+  # Without this the flag is not reversible: routers.yml is git-owned, its presence means "published",
+  # and a deploy that omits it would silently leave every route — including the IdP — serving.
+  if exec_on_edge test -f "$DYNAMIC_DIR/routers.yml"; then
+    echo "removing $DYNAMIC_DIR/routers.yml — every route in it stops being published (certs are kept)"
+    exec_on_edge rm -f "$DYNAMIC_DIR/routers.yml"
+  fi
 fi
 ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" /var/tmp/edge-traefik.yml "$STATIC"
 ssh "$PVE_HOST" rm -f /var/tmp/edge-traefik.yml /var/tmp/edge-routers.yml
