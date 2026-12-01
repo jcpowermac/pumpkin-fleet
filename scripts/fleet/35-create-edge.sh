@@ -2,22 +2,23 @@
 # 35-create-edge.sh — create the fleet edge (LXC 106): unprivileged traefik at 10.10.10.10.
 # Runs on the laptop, over ssh to pve3.
 #
-# WHY A COMMUNITY-SCRIPTS LXC AND NOT THE UCORE VM THE PARENT DESIGN PLANNED.  See
+# WHY AN UNPRIVILEGED LXC AND NOT THE UCORE VM THE PARENT DESIGN PLANNED.  See
 # docs/superpowers/specs/2026-11-30-edge-day-one-design.md Approaches 1: an unprivileged container
-# shares pve3's kernel, and so does authentik — the VM would have bought a kernel boundary the fleet
-# does not otherwise rely on, to run one Go binary. What makes that safe is asserted below rather than
-# assumed, and asserted here at creation, where a wrong answer is cheap.
+# shares pve3's kernel, and so does authentik — a VM would have bought a kernel boundary the fleet
+# does not otherwise rely on, to run one Go binary. What makes the container safe is asserted here at
+# creation, where a wrong answer is cheap.
 #
-# WHY THE HARDENING IS A SECOND `pct set` RATHER THAN INSTALLER FLAGS.  The installer's own flag set
-# is not a contract we control; `-features`/`-onboot` may or may not be forwarded to `pct create`
-# depending on its version. `pct set` after the create always works for those two. `unprivileged` is
-# the one that cannot be flipped after the fact, so it is asserted, not set — if it is ever wrong,
-# the only fix is `pct destroy` and a re-run, which is why a failure here prints that.
+# WHY NOT community-scripts' traefik installer.  It was the first choice and it does not survive
+# automation: its confirmation reads from /dev/tty, so over ssh it exits ("User exited script") with
+# nothing created, and working around that costs a PTY and a slower, less reproducible run. What that
+# installer produces is a Debian LXC plus a GitHub release binary, so this script does those two
+# things directly — and pins the version and verifies its sha256, which the installer cannot: it
+# always takes `latest`.
 #
 # WHY IT REFUSES TO TOUCH AN EXISTING 106.  Its only state is /etc/traefik/acme.json: the Let's
-# Encrypt account key and the issued certificates. Destroying the container means a fresh ACME
-# account and a fresh issuance against rate limits that are per-account — so recreating the edge is
-# a decision, not a side effect of re-running a script. Nothing here ever destroys anything.
+# Encrypt account key and every issued certificate. Recreating the edge means a fresh ACME account
+# and a fresh issuance against per-account rate limits, so it is a decision, not a side effect of a
+# re-run. Nothing here ever destroys anything.
 set -euo pipefail
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -32,33 +33,25 @@ for arg in "$@"; do
   esac
 done
 
-# The raw installer behind community-scripts.org/scripts/traefik. Pinned by path so the code the
-# edge is built from can be read before it runs; it sources the shared core itself.
-INSTALLER_URL="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/traefik.sh"
-
-# var_os is checked by the installer before it offers the OS menu: set here, so a non-interactive
-# run over ssh cannot stop at a prompt nobody can see. Debian 13, not Alpine — apt and journalctl.
-CREATE_CMD="env var_os=debian bash -c 'curl -fsSL $INSTALLER_URL | bash -s -- \\
-  --CTID $VMID_TRAEFIK --hostname traefik -CPU $EDGE_CPU -RAM $EDGE_MEM_MB -HD $EDGE_DISK_GB \\
-  -BR $EDGE_BRIDGE -IP4 $IP_TRAEFIK/24 -GW $FLEET_GW -storage $PVE_VM_STORAGE'"
-
-# nesting=0: a reverse proxy never needs to mount a container, and it is the isolation knob that
-# matters most in an unprivileged CT. onboot: the edge answers the WAN; a host reboot that leaves it
-# down takes the fleet's HTTPS with it.
-HARDEN_CMD="pct set $VMID_TRAEFIK -onboot 1 -features nesting=0 && pct reboot $VMID_TRAEFIK"
+TEMPLATE_GLOB="debian-13-standard_*_amd64.tar.zst"
+TEMPLATE_DIR=/var/lib/vz/template/cache
 
 if ((DRY_RUN)); then
   echo "would run on $PVE_HOST:"
-  echo "  $CREATE_CMD"
-  echo "  $HARDEN_CMD"
-  echo "  # ACME account address read from CT 150:/root/acme-email at deploy time (never here)"
+  echo "  pct create $VMID_TRAEFIK local:vztmpl/${TEMPLATE_GLOB} --hostname traefik \\"
+  echo "    --unprivileged 1 --features nesting=0 --onboot 1 --cores $EDGE_CPU --memory $EDGE_MEM_MB \\"
+  echo "    --rootfs $PVE_VM_STORAGE:$EDGE_DISK_GB \\"
+  echo "    --net0 name=eth0,bridge=$EDGE_BRIDGE,ip=$IP_TRAEFIK/24,gw=$FLEET_GW --nameserver '1.1.1.1 1.0.0.1'"
+  echo "  pct start $VMID_TRAEFIK"
+  echo "  pct exec $VMID_TRAEFIK -- <install traefik $TRAEFIK_VERSION from its GitHub release, sha256-verified,"
+  echo "      as a systemd service running as the unprivileged traefik user>"
+  echo "  pct config $VMID_TRAEFIK   # assert: unprivileged, onboot, no nesting, no host mount"
   exit 0
 fi
 
-# An ID in use by a VM as well as a CT would make `pct create` fail in the middle of the installer,
-# so both namespaces are checked before anything is downloaded.
-# The header row's first field is never a VMID, so no --noheader flag (spelled three ways across PVE
-# versions) is needed for this to be exact.
+# A VMID is shared between containers and VMs, and the Debian template has to exist before `pct
+# create` can use it — both are checked before anything is created, so a missing template is not
+# discovered half-built.
 if ssh "$PVE_HOST" pct list | awk -v id="$VMID_TRAEFIK" '$1 == id {found = 1} END {exit !found}' \
   || ssh "$PVE_HOST" qm list 2>/dev/null | awk -v id="$VMID_TRAEFIK" '$1 == id {found = 1} END {exit !found}'; then
   echo "35-create-edge.sh: CTID/VMID $VMID_TRAEFIK already exists on $PVE_HOST." >&2
@@ -66,26 +59,79 @@ if ssh "$PVE_HOST" pct list | awk -v id="$VMID_TRAEFIK" '$1 == id {found = 1} EN
   echo "  and accept losing /etc/traefik/acme.json (the LE account key and every issued cert)." >&2
   exit 1
 fi
-
-# Read raw and strip here; the same nested-ssh trap AGENTS.md warns about. An empty address is a
-# refusal, not a warning: ACME sends expiry and account-recovery mail there, so an account created
-# without one cannot be recovered by whoever owns it.
-ACME_EMAIL=$(ssh "$PVE_HOST" pct exec 150 cat /root/acme-email | tr -d '\r\n[:space:]')
-if [[ -z "$ACME_EMAIL" ]]; then
-  echo "35-create-edge.sh: CT 150:/root/acme-email is missing, empty, or unreadable." >&2
-  echo "  Write the address there (one line, chmod 600) — it is deliberately not in the repo." >&2
+ssh "$PVE_HOST" "ls $TEMPLATE_DIR/$TEMPLATE_GLOB >/dev/null" || {
+  echo "35-create-edge.sh: no $TEMPLATE_GLOB in $TEMPLATE_DIR on $PVE_HOST." >&2
+  echo "  pveam update && pveam download local debian-13-standard_<newest>_amd64.tar.zst" >&2
   exit 1
-fi
+}
 
+# The header row's first field is never a VMID, so no --noheader flag (spelled three ways across PVE
+# versions) is needed anywhere above.
 echo "creating LXC $VMID_TRAEFIK (traefik, $IP_TRAEFIK/24 via $EDGE_BRIDGE)"
 ssh "$PVE_HOST" bash -s <<EOF
 set -eu
-$CREATE_CMD
-$HARDEN_CMD
+tpl=\$(ls -1 $TEMPLATE_DIR/$TEMPLATE_GLOB | tail -1)
+pct create $VMID_TRAEFIK "local:vztmpl/\${tpl##*/}" \\
+  --hostname traefik --unprivileged 1 --features nesting=0 --onboot 1 \\
+  --cores $EDGE_CPU --memory $EDGE_MEM_MB --rootfs $PVE_VM_STORAGE:$EDGE_DISK_GB \\
+  --net0 name=eth0,bridge=$EDGE_BRIDGE,ip=$IP_TRAEFIK/24,gw=$FLEET_GW \\
+  --nameserver '1.1.1.1 1.0.0.1' \\
+  --description 'fleet edge: traefik, 80/443 only'
+pct start $VMID_TRAEFIK
+sleep 8
+pct exec $VMID_TRAEFIK -- bash -s <<'INNER'
+set -eu
+export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+v="$TRAEFIK_VERSION"
+command -v curl >/dev/null || { apt-get update -qq; apt-get install -y -qq curl ca-certificates >/dev/null; }
+# Pinned and checksum-verified: the edge is the only thing in the fleet a stranger can reach, so its
+# binary arrives the way every other fleet artifact does.
+curl -fsSL "https://github.com/traefik/traefik/releases/download/v\${v}/traefik_v\${v}_checksums.txt" -o /tmp/sums
+want=\$(awk -v f="traefik_v\${v}_linux_amd64.tar.gz" '\$2==f {print \$1}' /tmp/sums)
+test -n "\$want"
+curl -fsSL "https://github.com/traefik/traefik/releases/download/v\${v}/traefik_v\${v}_linux_amd64.tar.gz" -o /tmp/t.tgz
+echo "\$want  /tmp/t.tgz" | sha256sum -c
+tar -xzf /tmp/t.tgz -C /tmp traefik
+install -m 0755 /tmp/traefik /usr/local/bin/traefik
+rm -f /tmp/traefik /tmp/t.tgz /tmp/sums
+id -u traefik >/dev/null 2>&1 || useradd --system --home /etc/traefik --shell /usr/sbin/nologin traefik
+install -d -o traefik -g traefik -m 0750 /etc/traefik /etc/traefik/dynamic /var/log/traefik
+cat >/etc/systemd/system/traefik.service <<'UNIT'
+[Unit]
+Description=Traefik (fleet edge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/traefik --configFile=/etc/traefik/traefik.yml
+Restart=always
+RestartSec=2
+User=traefik
+Group=traefik
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/etc/traefik /var/log/traefik
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable traefik >/dev/null
+# The Debian standard image ships sshd. The edge is administered with pct exec, so that listener would
+# be a thing to patch and nothing to use — and "80 and 443" is the assertion this container lives by.
+systemctl disable --now ssh >/dev/null 2>&1 || true
+apt-get remove -y -qq openssh-server >/dev/null 2>&1 || true
+# Not started: traefik refuses to run without a config, and 40-deploy-edge.sh is what supplies one.
+/usr/local/bin/traefik version | head -2
+INNER
 EOF
 
-# Asserted, in the order that makes a partial failure readable. `pct config` is the same file PVE
-# boots the container from, so what is checked here is what a restart would honour.
+# Asserted, in the order that makes a partial failure readable. `pct config` is the file PVE boots
+# the container from, so what is checked here is what a restart would honour.
 CONFIG=$(ssh "$PVE_HOST" pct config "$VMID_TRAEFIK")
 status=0
 check() {  # check <label> <expectation present|absent> <grep -E pattern>
@@ -98,20 +144,20 @@ check() {  # check <label> <expectation present|absent> <grep -E pattern>
     status=1
   fi
 }
-check "unprivileged: 1"     present '^unprivileged: *1$'
-check "onboot: 1"           present '^onboot: *1$'
-check "no nesting feature"  absent  '^features:.*nesting=1'
-check "no host bind mount"  absent  '^mp0:'
+check "unprivileged: 1"    present '^unprivileged: *1$'
+check "onboot: 1"          present '^onboot: *1$'
+check "no nesting feature" absent  '^features:.*nesting=1'
+check "no host bind mount" absent  '^mp0:'
 
 if ((status)); then
-  echo "35-create-edge.sh: LXC $VMID_TRAEFIK was created but is not hardened as the design requires." >&2
-  echo "  unprivileged cannot be set after the fact — destroy and re-run. The others are 'pct set'." >&2
+  echo "35-create-edge.sh: LXC $VMID_TRAEFIK exists but is not hardened as the design requires." >&2
+  echo "  unprivileged cannot be set after the fact — destroy and re-run; the rest are 'pct set'." >&2
   exit 1
 fi
 
 cat <<EOF
 
-LXC $VMID_TRAEFIK is up at $IP_TRAEFIK. Next:
-  scripts/fleet/40-deploy-edge.sh          # config from configs/traefik, then traefik validate
-  ssh $PVE_HOST pct exec $VMID_TRAEFIK traefik version   # and keep pins.env's TRAEFIK_VERSION honest
+LXC $VMID_TRAEFIK is up at $IP_TRAEFIK with traefik $TRAEFIK_VERSION installed but not started. Next:
+  scripts/fleet/40-deploy-edge.sh        # configs/traefik -> validate -> start
+  ssh $PVE_HOST pct exec $VMID_TRAEFIK ss -tlnp          # must show 80 and 443 only
 EOF

@@ -241,6 +241,8 @@ Verify: `just up` green for authentik.
 
 ### Task 4: Traefik (LXC 106) → 10.10.10.10 + Omada
 
+> **SUPERSEDED 2026-11-30 by `docs/superpowers/plans/2026-11-30-edge-day-one.md`.** The legacy traefik LXC 106 was destroyed and the ID reused: the edge is now an unprivileged Debian 13 LXC created by `scripts/fleet/35-create-edge.sh` and configured from `configs/traefik/` by `scripts/fleet/40-deploy-edge.sh` (runbook: operations.md §6.1). Certificates are Let's Encrypt HTTP-01, one per hostname, no DuckDNS and no wildcard; no route reaches authentik until its MFA is required. Every step below hand-edits a container that no longer exists.
+
 **Files:**
 - On pve3: `/etc/pve/lxc/106.conf` (IP added)
 - Create (repo): `configs/traefik/dynamic.yml` (routes/middleware), `tasks/traefik.py` (copies config, reloads)

@@ -29,6 +29,8 @@ for arg in "$@"; do
 done
 
 STATIC=/etc/traefik/traefik.yml
+# Absolute: `pct exec` runs with a PATH that does not include /usr/local/bin, so a bare `traefik` is not found.
+TRAEFIK_BIN=/usr/local/bin/traefik
 DYNAMIC_DIR=/etc/traefik/dynamic
 RENDERED="$REPO/build/edge/traefik.yml"
 ACME_EMAIL_SOURCE="CT 150:/root/acme-email"
@@ -42,9 +44,9 @@ if ((DRY_RUN)); then
   echo "  read $ACME_EMAIL_SOURCE (CT 150:/root/acme-email)"
   echo "  render configs/traefik/traefik.yml -> $RENDERED (caServer: $([[ $STAGING == 1 ]] && echo staging || echo production))"
   echo "  pct exec $VMID_TRAEFIK -- systemctl cat traefik | grep ExecStart   # must read $STATIC"
-  echo "  pct push $VMID_TRAEFIK $RENDERED $STATIC"
-  ((WITH_ROUTERS)) && echo "  pct push $VMID_TRAEFIK configs/traefik/dynamic/routers.yml $DYNAMIC_DIR/routers.yml"
-  echo "  pct exec $VMID_TRAEFIK -- traefik validate --configFile=$STATIC   # before any restart"
+  echo "  scp rendered config + routers -> $PVE_HOST:/var/tmp/, then pct push into $VMID_TRAEFIK, then rm"
+  echo "  pct push $VMID_TRAEFIK /var/tmp/edge-traefik.yml $STATIC"
+  echo "  systemctl restart traefik; if it is not active 2s later, restore the previous config and fail"
   echo "  pct exec $VMID_TRAEFIK -- systemctl restart traefik"
   exit 0
 fi
@@ -76,23 +78,43 @@ if grep -o -- '--configFile=[^ ]*' <<<"$UNIT" | grep -qv "$STATIC"; then
   exit 1
 fi
 
+# pct push reads a path on pve3, not on the laptop, so the rendered config is staged there first and
+# removed afterwards — it is the only copy of the ACME address outside CT 150 and the edge itself.
 exec_on_edge mkdir -p "$DYNAMIC_DIR"
-ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" "$RENDERED" "$STATIC"
-exec_on_edge chmod 600 "$STATIC"          # holds the ACME account address; not world-readable
+scp -q "$RENDERED" "${PVE_HOST}:/var/tmp/edge-traefik.yml"
+if ((WITH_ROUTERS)); then
+  scp -q "$REPO/configs/traefik/dynamic/routers.yml" "${PVE_HOST}:/var/tmp/edge-routers.yml"
+  ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" /var/tmp/edge-routers.yml "$DYNAMIC_DIR/routers.yml"
+fi
+ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" /var/tmp/edge-traefik.yml "$STATIC"
+ssh "$PVE_HOST" rm -f /var/tmp/edge-traefik.yml /var/tmp/edge-routers.yml
+# The rendered file carries the ACME address, and traefik runs as an unprivileged user, so the group
+# is the service account and "other" gets nothing.
+exec_on_edge chown root:traefik "$STATIC"
+exec_on_edge chmod 640 "$STATIC"
 if ((WITH_ROUTERS)); then
   ssh "$PVE_HOST" pct push "$VMID_TRAEFIK" "$REPO/configs/traefik/dynamic/routers.yml" "$DYNAMIC_DIR/routers.yml"
 fi
 
-# traefik's own parser, on the box, with the address substituted. Non-zero here and the old config
-# is still the one running.
-if ! exec_on_edge traefik validate --configFile="$STATIC"; then
-  echo "40-deploy-edge.sh: traefik validate failed on $VMID_TRAEFIK; traefik was not restarted." >&2
+# traefik 3.8's CLI ships only `version` and `healthcheck` — there is no `validate` subcommand — so
+# the check is a real start. A bad config would otherwise loop the unit silently under Restart=always,
+# and fleet-wide HTTPS is not how that announces itself: the previous config is kept, and a unit that
+# is not active a moment later gets it back.
+exec_on_edge cp -a "$STATIC" "$STATIC.prev" 2>/dev/null || true
+exec_on_edge systemctl restart traefik || true
+sleep 2
+if [[ "$(exec_on_edge systemctl is-active traefik | tail -1)" != "active" ]]; then
+  echo "40-deploy-edge.sh: traefik did not come up with the new config; restoring the previous one." >&2
+  if exec_on_edge test -f "$STATIC.prev"; then
+    exec_on_edge cp -a "$STATIC.prev" "$STATIC"
+    exec_on_edge systemctl restart traefik || true
+  fi
+  echo "--- last journal lines ---" >&2
+  exec_on_edge journalctl -u traefik -n 20 --no-pager
   exit 1
 fi
-
-exec_on_edge systemctl restart traefik
 exec_on_edge systemctl is-active traefik
 echo "--- listening (must be 80 and 443 only) ---"
 exec_on_edge ss -tlnp
 echo "--- version (keep pins.env's TRAEFIK_VERSION honest) ---"
-exec_on_edge traefik version
+exec_on_edge "$TRAEFIK_BIN" version

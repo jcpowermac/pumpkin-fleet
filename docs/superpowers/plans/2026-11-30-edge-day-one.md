@@ -6,9 +6,44 @@
 
 **Architecture:** Two new host-side scripts (create the LXC; deploy config from `configs/traefik/` with `pct push`), because the container has no sshd and the fleet already administers LXCs through `pct`. traefik is one Go binary under `traefik.service`, its config wholly owned by git, its only mutable state `acme.json`.
 
-**Tech Stack:** Proxmox `pct`, community-scripts traefik installer (Debian 13), traefik v3 static + file-provider config, Let's Encrypt HTTP-01, bash, pytest/bash tests.
+**Tech Stack:** Proxmox `pct`, Debian 13 LXC + a pinned GitHub-release traefik binary, traefik v3 static + file-provider config, Let's Encrypt HTTP-01, bash, pytest/bash tests.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-edge-day-one-design.md`
+
+## Status (2026-11-30)
+
+**Tasks 1–4 done. Task 5 is the operator's and nothing past it has been done.**
+
+- **1 Pins, 2 `35-create-edge.sh`, 3 `configs/traefik` + `40-deploy-edge.sh`** — as written, with the
+  three deltas below. `tests/test_edge_create.sh` stubs `ssh` and covers: an existing 106 is refused
+  without destroying, `--dry-run` names every hardening flag and touches nothing, a clean run asserts
+  all four properties, `features: nesting=1` fails the run, a missing Debian template stops it before
+  `pct create`, and the shipped body verifies the binary's sha256 and removes sshd.
+- **4 Built on pve3.** Legacy CT 106 destroyed (operator's call, no backup). New LXC 106 from
+  `debian-13-standard_13.1-2`, unprivileged, `onboot: 1`, `nesting=0`, no `mp0:`, 1 vCPU / 1024 MB /
+  4 GB on `pool`, `10.10.10.10/24` via `vmbr1`. traefik **3.8.0** (`sha256 266f4b02…742bd6`) at
+  `/usr/local/bin/traefik`, running as the `traefik` user with `AmbientCapabilities=CAP_NET_BIND_SERVICE`,
+  `ProtectSystem=strict`, `NoNewPrivileges`. Listeners: `*:80`, `*:443` and postfix on loopback :25 —
+  nothing else. `http://` answers **308** to https; `https://` answers **404** (no routers); `:8080` is
+  closed. `/etc/traefik/traefik.yml` is `root:traefik 640` because it carries the ACME address.
+
+**Three places the build parted from this plan** (all recorded in the spec's *Amendment at
+implementation*, which is the authority):
+
+1. community-scripts' installer could not be driven over ssh — its confirmation reads `/dev/tty` and it
+   exits `User exited script`, creating nothing. The create script now builds the container itself and
+   installs a **pinned, sha256-verified** GitHub-release binary, which the installer cannot do (it takes
+   `latest`).
+2. traefik 3.8 has no `validate` subcommand, so Task 3's "validate before restart" is a **start-and-verify
+   with rollback**: the previous config is kept at `/etc/traefik/traefik.yml.prev` and restored if the unit
+   is not `active` 2 s after the restart.
+3. `openssh-server` is removed at build time (the plan's own architecture line already said the container
+   has no sshd; the Debian standard image disagrees until you take it out).
+
+**To finish 5–7:** operator enrolls TOTP and requires MFA on the authentik user → `40-deploy-edge.sh
+--with-routers` → prove `auth.schcal.org` from *outside* the LAN with a **production** issuer (run the
+`--staging` probe first) → then the embedded-proxy outpost and `fleet-forward-auth` provider in authentik,
+unused by any route. The ACME address lives in `/root/acme-email` on CT 150 (0600) and in no commit.
 
 ## Global Constraints
 

@@ -1,7 +1,32 @@
 # Edge day one: traefik at 10.10.10.10, HTTP-01 certificates, the IdP published
 
 Date: 2026-11-30
-Status: awaiting approval
+Status: **approved and implemented, 2026-11-30.** LXC 106 (`traefik`, `10.10.10.10`) is created and
+serving 80/443 with no routers; `auth.schcal.org` has no router yet — the MFA gate in step 4 of
+*Rollout* has not passed. Where this document describes the approved design it stays as approved;
+where the build turned out differently, the amendment below says so.
+
+## Amendment at implementation (2026-11-30)
+
+Three things here did not survive contact with the build. None of them changed the security shape.
+
+1. **Not installed by community-scripts.** Its confirmation reads from `/dev/tty`, so over ssh it exits
+   with `User exited script` and creates nothing; automating around that costs a PTY and a slower, less
+   reproducible run. `scripts/fleet/35-create-edge.sh` instead does what that installer produces — an
+   unprivileged Debian 13 LXC plus a GitHub-release traefik — and does two things it cannot: **pins the
+   version** (the installer always takes `latest`) and **verifies its sha256**. `openssh-server` is
+   removed on the way, because `pct exec` is the administration path and a listener nobody uses is only
+   something to patch. Every assertion under *Container hardening* is still asserted.
+2. **A shell script, not `tasks/edge.py`.** `scripts/fleet/40-deploy-edge.sh` replaced the planned
+   pyinfra deploy: the edge is a container managed with `pct`, so a pyinfra fact could not read
+   `acme.json`'s mode meaningfully, and three `pct push` calls did not need the machinery. The shape the
+   design asked for is unchanged — one command, config only, the ACME address substituted at deploy time,
+   `acme.json` never touched. It matches `30-create-proxy.sh`, which is also plain bash.
+3. **No `traefik validate`.** Traefik 3.8's CLI has only `version` and `healthcheck`, so the design's
+   "validate before you restart" became a real start: the previous config is kept at
+   `/etc/traefik/traefik.yml.prev`, and a unit not `active` two seconds after the restart gets it back
+   while the script fails — because a config error under `Restart=always` would otherwise loop quietly
+   and take everyone's HTTPS with it.
 Parent: `2026-11-24-traefik-edge-tls-design.md` — still the reference for the cockpit routes (§4a)
 and for the OPanel decision. This document is its first slice and **supersedes it wherever they
 disagree** (the two disagreements are in Approaches).
@@ -18,7 +43,7 @@ were waiting on (an HTTPS issuer with stable hostnames).
 
 ## Goals
 
-- An unprivileged LXC 106 `traefik` at `10.10.10.10`, built by the community-scripts installer and
+- An unprivileged LXC 106 `traefik` at `10.10.10.10`, built by `scripts/fleet/35-create-edge.sh` and
   hardened by assertion (see The machine).
 - Certificates issued and renewed by traefik itself over HTTP-01, no second ACME client, no DNS
   provider, no DNS token.
@@ -127,7 +152,7 @@ to live outside it.
 LXC **106** (the legacy container of that ID is destroyed first), name `traefik`, Debian 13, static
 `10.10.10.10/24` on `vmbr1`, `onboot=1`, the installer's defaults for size (1 vCPU / 512 MB / 2 GB —
 more than a reverse proxy uses). Created by `scripts/fleet/35-create-edge.sh`, a thin wrapper that
-refuses if 106 already exists, runs the community-scripts installer with the pins.env values, and
+refuses if 106 already exists, creates the container and installs a pinned, sha256-verified traefik, and
 then **asserts the four things that make this container safe to put on the internet**:
 
 1. `unprivileged: 1` — the installer's default, asserted rather than assumed.
@@ -158,7 +183,7 @@ Config lives at the paths the installer already uses: `/etc/traefik/traefik.yml`
 provider directory watched by traefik (`/etc/traefik/dynamic/`, `watch: true`), and
 `/etc/traefik/acme.json` (0600, created on first successful issue and **never overwritten by a
 deploy**). Everything in `/etc/traefik` except `acme.json` is owned by git: the deploy replaces it
-wholesale, so a rebuilt 106 is a `pct destroy` plus the create script plus one `tasks/edge.py` run.
+wholesale, so a rebuilt 106 is a `pct destroy` plus the create script plus one deploy script run.
 
 Static config: entrypoints `web :80` and `websecure :443`; `certificatesResolvers.le.acme` with
 `email` from `pins.env`, `storage: /etc/traefik/acme.json`, and
@@ -192,8 +217,8 @@ Nothing gets a `forwardAuth` middleware in this slice. The `web` entrypoint redi
 (`to: websecure, scheme: https`) and answers `/.well-known/acme-challenge/*`, which traefik serves
 ahead of that redirect.
 
-Deployed by a new `tasks/edge.py` using the repo's existing `_push` pattern: static config, dynamic
-config, `systemd unit` if the installer's needs changing, then `traefik validate` and a restart.
+Deployed by `scripts/fleet/40-deploy-edge.sh`: static config, dynamic config, then a restart that is
+verified and rolled back if the unit does not come up (the unit itself is written by the create script).
 
 ### DNS and the certificate
 
@@ -226,7 +251,7 @@ host `*.schcal.org`, matching application, and a check that
    out of it and nothing is backed up, per the operator's call on 2026-11-30.
 1. `35-create-edge.sh` → LXC 106, static `10.10.10.10`, `onboot=1`; the script ends by printing the
    four assertions and failing if any is wrong. Reachability is `pct exec 106 --`.
-2. `tasks/edge.py`: replace `/etc/traefik`, `traefik validate`, start with no routers; confirm
+2. `40-deploy-edge.sh`: replace `/etc/traefik`, start with no routers; confirm
    `traefik.service` is active and `ss -tlnp` inside 106 shows **only** 80 and 443.
 3. Point the resolver at **LE staging** and prove HTTP-01 from outside: `curl -sI
    http://auth.schcal.org` → 301, `openssl s_client -servername auth.schcal.org` → a staging chain.

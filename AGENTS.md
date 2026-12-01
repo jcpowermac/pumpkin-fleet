@@ -30,7 +30,9 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 **Ignore the legacy minecraft LXC fleet on pve3 (VMIDs 100-107: sr, velocity, usc,
 CMCS, pangolin, cmcs2, traefik, lobby) — they are the old LXD/LXC stack being
 replaced by this repo's uCore VMs (201-204) + LXC 150.** **Do not touch them** (2026-11-26): no migration, no copies
-out of them, no stopping them — plan Task 8 is descoped. LXC 150 (authentik) is part of *this* fleet and stays in scope.
+out of them, no stopping them — plan Task 8 is descoped. LXC 150 (authentik) is part of *this* fleet and stays in scope. **Exception (2026-11-30): VMID 106** — the legacy traefik LXC there was destroyed and the ID reused for
+*this* fleet's edge (unprivileged traefik LXC, `10.10.10.10`, `scripts/fleet/35-create-edge.sh` →
+`40-deploy-edge.sh`, runbook in operations.md §6.1). It holds only `/etc/traefik`, including `acme.json`.
 
 **Minecraft data lives on a second disk** (2026-11-26): each game VM has `scsi0` = disposable OS disk and `scsi1` =
 host-owned ZFS volume `pool/mcdata/<node>`, attached as `/dev/zvol/...` so `qm destroy --purge` cannot delete it. Verified

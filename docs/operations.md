@@ -477,8 +477,8 @@ Then `podman logs --since 5m <node> | grep -i opanel` should show the version yo
 | `scripts/fleet/mount.py` | imported | by-id device resolution, `needs_format`, the `.mount` unit |
 | `scripts/fleet/reboot-gate.py` | node | decides whether a staged OS update may reboot this node |
 | `scripts/fleet/verify-plugins.py` | node | compares loaded jars with the image's declared set, writes `/run/fleet-verify.status` |
-| `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`) via the community-scripts installer; **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
-| `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, `traefik validate` before restarting; the ACME address is read from CT 150, never from the repo |
+| `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`, sha256-verified pinned binary, sshd removed); **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
+| `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, restart-and-verify with rollback (3.8's CLI has no `validate`); the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
@@ -487,6 +487,76 @@ Then `podman logs --since 5m <node> | grep -i opanel` should show the version yo
 | `python3 scripts/mc-ping.py <ip> <port>` | laptop | a Minecraft status ping — proves the port answers, nothing about who can log in |
 | `gh workflow run containers.yml -f image=X [-f digest=...]` | laptop | force-rebuild, or promote/roll back a channel |
 | `gh workflow run os.yml -f digest=...` | laptop | promote/roll back `pumpkin-os:stable` |
+
+### 6.1 The edge (LXC 106): certificates, upgrades, restore
+
+The edge is the only thing in the fleet a stranger can reach. Its container holds no database, no
+world and no panel — only `/etc/traefik` (`traefik.yml`, `dynamic/routers.yml`) and, once a challenge
+has succeeded, `acme.json`. Losing `acme.json` costs a fresh Let's Encrypt account, a fresh issuance of
+every hostname, and a walk into rate limits, so know where it is before you need it. The ACME account
+address is not in this repo and not in the config as committed: it lives in `/root/acme-email` on CT 150
+and is substituted at deploy time (design:
+`docs/superpowers/specs/2026-11-30-edge-day-one-design.md`).
+
+**Verify the edge answers, and with what.** Check from outside the LAN — the split-DNS rule in
+`docs/traefik-certs-notes.md`: from inside, a dead router can still look alive.
+
+```
+curl -sI http://auth.schcal.org/                          # must be 301/308 to https
+echo | openssl s_client -connect auth.schcal.org:443 -servername auth.schcal.org 2>/dev/null \
+  | openssl x509 -noout -issuer -dates -ext subjectAltName
+ssh root@172.31.12.99 pct exec 106 -- ss -tlnp            # 80 and 443, and nothing else
+ssh root@172.31.12.99 pct exec 106 -- journalctl -u traefik -n 50 --no-pager
+```
+
+`issuer` must name **Let's Encrypt**, not *Let's Encrypt (STAGING)* — a staging leaf works in browsers
+that carry the ISRG test root and fails everywhere else.
+
+**Renewals need no action:** the ACME resolver renews at 30 days remaining and checks every 12h. The
+Let's Encrypt expiry email is the canary that renewals stopped (a router without `certResolver`, port 80
+not arriving, a hostname pointed at an old host). Answer the email.
+
+**Back it up.** `acme.json` lives inside the container, so only a PVE backup of CT 106 carries it off this
+host — and an edge rebuilt without one means re-issuing everything:
+
+```
+ssh root@172.31.12.99 vzdump 106 --storage <store> --mode snapshot
+```
+
+**Restore it** — push the file back, hand it to the service account, restart. Never `cat` or `curl` it:
+those are private keys.
+
+```
+ssh root@172.31.12.99 'pct push 106 /var/tmp/acme.json /etc/traefik/acme.json && \
+  pct exec 106 -- bash -c "chown traefik:traefik /etc/traefik/acme.json && chmod 600 /etc/traefik/acme.json && systemctl restart traefik"'
+```
+
+**Upgrade traefik deliberately.** `40-deploy-edge.sh` deploys config, never a version — the edge runs a
+GitHub-release binary, not a distro package, so an upgrade is a decision taken while reading the
+changelog (router and provider syntax has broken across majors before). Then bump the pin, so a rebuilt
+edge gets the version you actually ran:
+
+```
+ssh root@172.31.12.99 pct exec 106 -- bash -s <<'CT'
+v=3.9.0                                    # the version whose notes you have read
+base=https://github.com/traefik/traefik/releases/download
+want=$(curl -fsSL "$base/v$v/traefik_v${v}_checksums.txt" | awk -v f=traefik_v${v}_linux_amd64.tar.gz '$2==f{print $1}')
+curl -fsSL "$base/v$v/traefik_v${v}_linux_amd64.tar.gz" -o /tmp/t.tgz
+echo "$want  /tmp/t.tgz" | sha256sum -c
+tar -xzf /tmp/t.tgz -C /tmp traefik && install -m 0755 /tmp/traefik /usr/local/bin/traefik && rm -f /tmp/traefik /tmp/t.tgz
+systemctl restart traefik && traefik version | head -2
+CT
+# then edit TRAEFIK_VERSION in configs/pins.env, commit, and run 40-deploy-edge.sh once more
+```
+
+If the new version will not start, the previous config is at `/etc/traefik/traefik.yml.prev`; the old
+binary has to be re-fetched, which is exactly why `TRAEFIK_VERSION` names a version you can always
+download again.
+
+**Patch monthly, in a window** — `pct exec 106 -- bash -c 'apt-get update && apt-get dist-upgrade -y'`,
+then restart the service if the libraries under it moved. Same cadence decision as the LXCs
+(the **Patch cadence** note in `AGENTS.md`), same trade accepted openly: two
+listeners instead of twenty-two, and every certificate renews without you.
 
 ---
 
