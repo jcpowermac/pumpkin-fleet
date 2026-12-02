@@ -193,7 +193,7 @@
   {
     "name": "lobby",
     "type": "fabric",
-    "version": "26.3-0.20.1-p3",
+    "version": "26.3-0.20.1-p4",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -207,9 +207,9 @@
           "26.3"
         ],
         "install_as": "fabric-api.jar",
-        "version": "0.167.0+26.3",
-        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.167.0%2B26.3/fabric-api-0.167.0%2B26.3.jar",
-        "sha256": "ec6c9dbd884d68ae071fdc96cbdd91f2a5256bf3085a3b457e475827b31cad19",
+        "version": "0.168.0+26.3",
+        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.168.0%2B26.3/fabric-api-0.168.0%2B26.3.jar",
+        "sha256": "74a96cedd1bf0a16a7e93912dfba4efda6f53e65954fe77b3d3b922a41b7f94f",
         "deps": []
       },
       {
@@ -265,7 +265,7 @@
   {
     "name": "survival",
     "type": "fabric",
-    "version": "26.3-0.20.1-p1",
+    "version": "26.3-0.20.1-p2",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -279,9 +279,9 @@
           "26.3"
         ],
         "install_as": "fabric-api.jar",
-        "version": "0.167.0+26.3",
-        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.167.0%2B26.3/fabric-api-0.167.0%2B26.3.jar",
-        "sha256": "ec6c9dbd884d68ae071fdc96cbdd91f2a5256bf3085a3b457e475827b31cad19",
+        "version": "0.168.0+26.3",
+        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.168.0%2B26.3/fabric-api-0.168.0%2B26.3.jar",
+        "sha256": "74a96cedd1bf0a16a7e93912dfba4efda6f53e65954fe77b3d3b922a41b7f94f",
         "deps": []
       },
       {
