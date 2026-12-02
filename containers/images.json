@@ -51,7 +51,6 @@
     "name": "neoforge",
     "type": "neoforge",
     "version": "26.2.0.95-p2",
-    "downgrade": "Pinned below the published 26.3.0.115 on purpose: Proxy Compatible Forge, the mod that gives this server Velocity modern forwarding, covers Minecraft up to 26.2, and bumping the loader alone kills the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON.",
     "args": {
       "NEOFORGE_VERSION": "26.2.0.95",
       "NEOFORGE_SHA256": "2805c5c90a31223815979aa9feaaf7fb3a1859d5c09cdd8d6c8a14442ab6f2a8"
