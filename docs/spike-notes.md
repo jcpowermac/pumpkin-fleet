@@ -954,3 +954,33 @@ error. Deploy the nodes one name at a time (a single name does match), or check 
 uv run pyinfra -y inventory/hosts.py --limit "$n" tasks/gameserver.py 2>&1 | tee /tmp/dep-$n.log
 grep -E "No host matches|Grand total" /tmp/dep-$n.log   # dashes here = nothing happened
 ```
+
+## 34. Proving a node moved onto a promoted image: two checks that look decisive and are not
+
+Rolling `stable` onto new digests and confirming it landed, 2026-12-02. Two false "STALE" reports
+from my own checks, then the ones that work:
+
+1. **`podman inspect <c> --format '{{.Image}}'` is the image *config* ID**, not the registry digest.
+   `scripts/promote.sh` and `ghcr` talk manifest digests (`sha256:16b2fe98…`), podman's `.Image` and
+   `--no-trunc .ID` talk config digests (`sha256:a9e3aa8d…`). They are different hash spaces and
+   comparing them says "no match" forever. The column that holds the manifest digest is
+   `podman images --digests`, and it refreshes on pull — that is the value to compare against what
+   you promoted.
+2. **`systemctl --user start podman-auto-update.timer` starts nothing.** A `*.timer` unit only arms
+   the schedule; the job is `podman-auto-update.service`. The nudge is
+   `systemctl --user start podman-auto-update.service` (operations.md already said so; I reached for
+   the timer anyway, watched the unit report "Started", and concluded the rollout had failed).
+   `systemctl --user show podman-auto-update.timer -p LastTriggerUSec --value` is the tell: `0` or
+   last night's timestamp means the job never ran.
+
+What actually proves the move, in this order: `podman auto-update --dry-run` says `pending` (the new
+bytes are known and the container is not on them yet); after the service runs,
+`podman images --digests` for `:<channel>` equals the promoted digest; and the container was created
+from that channel (`podman inspect <c> --format '{{.Config.Image}}'`).
+
+Then believe the **content** before believing the digests: `knighted` at `-p5` no longer ships the Via
+jars, and `podman exec knighted ls /data/plugins` proved it — while still showing `ViaVersion/
+ViaBackwards/ViaRewind/` **directories**. Those are the plugins' data dirs from the revision that did
+carry them; a plugin that moves out of an image leaves its state behind. Inert here, but do not read
+those directory names as "the move did not ship".
+

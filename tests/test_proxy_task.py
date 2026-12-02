@@ -159,7 +159,9 @@ def test_the_container_is_handed_to_the_unit_and_keeps_updating(ops):
     all_text = "\n".join(commands(ops))
     assert "podman image exists ghcr.io/jcpowermac/pumpkin-fleet/velocity:stable" in all_text
     assert render_quadlet.handover_command("velocity") in all_text
-    assert "systemctl --user daemon-reload && systemctl --user start velocity.service" in all_text
+    # Drift-aware: PROXY_SERVERS is the proxy's topology, and a bare `start` on a running unit is a
+    # no-op that would leave the live proxy routing to the old backend set (spike-notes §32).
+    assert render_quadlet.start_command("velocity", "~/.config/containers/systemd/velocity.container") in all_text
     assert "systemctl --user enable --now podman-auto-update.timer" in all_text
     assert "loginctl enable-linger core" in all_text
 

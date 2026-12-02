@@ -143,11 +143,13 @@ server.shell(
     name=f"Hand any pre-quadlet {node} container over to the unit",
     commands=render_quadlet.handover_command(node),
 )
-# `start` on an already-running unit is a no-op, so a redeploy never bounces a live proxy; a new
-# image arrives through podman-auto-update.timer instead.
+# Same drift check as a game node, and it matters more here: `PROXY_SERVERS` is the proxy's
+# topology, and `start` on a running unit is a no-op, so adding a backend to `PROXY_NODES` would
+# re-render the unit and leave the live proxy routing to the old set (spike-notes §32). A new image
+# still arrives through podman-auto-update.timer, so a redeploy that changes nothing keeps players.
 server.shell(
-    name=f"Start {node}.service",
-    commands=f"systemctl --user daemon-reload && systemctl --user start {node}.service",
+    name=f"Start {node}.service (restarting it if its unit changed)",
+    commands=render_quadlet.start_command(node, unit),
 )
 # The same Condition-skip trap as the game nodes, minus the mount: `start` does not fail when a
 # Condition* is unmet — it skips, silently and with no retry — so ask the user manager what

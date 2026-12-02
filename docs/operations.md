@@ -614,7 +614,15 @@ node onto a new `stable`. To land a promotion while you are here:
 
     systemctl --user start podman-auto-update.service   # the same path the timer takes
 
-Then `podman logs --since 5m <node> | grep -i opanel` should show the version you published.
+`systemctl --user start podman-auto-update.`**`service`** — starting the `.timer` only re-arms it, which
+looks identical and changes nothing (measured: `LastTriggerUSec` stayed at last night's 00:01).
+
+Then verify with the manifest digest, not podman's image ID, and with what the change was supposed
+to do (spike-notes §34):
+
+    podman images --digests --format '{{.Digest}}' ghcr.io/jcpowermac/pumpkin-fleet/<node>:stable
+    podman inspect <node> --format '{{.Config.Image}}'      # must be ...:<the channel you promoted>
+    podman exec <node> ls /data/plugins                     # the plugin set the new revision declares
 
 ### 5.13 The proof rig (what `45-prove-release.sh` runs)
 
