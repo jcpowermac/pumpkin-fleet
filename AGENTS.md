@@ -44,11 +44,13 @@ on pve3 with a throwaway VMID. See the fleet design doc §2b.
 ## Scope note (2026-11-26): pumpkin is out
 
 **Pumpkin (the Rust server + PatchBukkit + the native OPanel cdylib) is no longer used in
-the fleet and is no longer in the tree.** `containers/images.json` holds the four server
-images (`papermc`, `fabric`, `velocity`, `neoforge`) and `scripts/fleet/nodes.py` maps each node to
-a **server type**: `lobby -> fabric`, `knighted -> papermc`, `survival -> fabric`,
-`neoforge -> neoforge`. A node never names an image. glibc is still required, but by `neoforge` (see
-`containers/README.md`).
+the fleet and is no longer in the tree.** `containers/images.json` holds one entry per
+**server** (`lobby`, `knighted`, `survival`, `neoforge`, `velocity`), each declaring the **base** it
+is built from (`type`), and `scripts/fleet/nodes.py` maps each node to its **server type**:
+`lobby -> fabric`, `knighted -> papermc`, `survival -> fabric`, `neoforge -> neoforge`. A node never
+names an image: the image is the node's own name (`pumpkin-fleet/lobby`), and its `type` names
+`containers/<base>/Dockerfile` plus the container limits. glibc is still required, but by `neoforge`
+(see `containers/README.md`).
 
 ## Scope note (2026-12-01): node names, and per-node plugins
 
@@ -56,10 +58,12 @@ Nodes are `lobby` (201), `knighted` (202), `survival` (203), `neoforge` (204); `
 `vanilla` are retired names — `tests/test_node_lists_agree.py` fails if any list in the repo still
 uses them. Design: `docs/superpowers/specs/2026-12-01-fleet-node-types-design.md`.
 
-**Per-node plugin sets are now in scope**, which amends "No per-node plugin divergence in v1" in
-`docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md`:31 — each of the four servers gets
-its own plugins. The delivery mechanism is **not decided** (per-node images vs a deploy-time overlay
-into the data dir), and it decides whether `containers/images.json` stays per-image.
+**Every server has its own plugins**, which amends "No per-node plugin divergence in v1" in
+`docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md`:31. Built as **one image per
+server** (the spec's *Amendment (2026-12-01)* explains why not a deploy-time overlay): a plugin added
+to `survival` never reaches `lobby`, channels move per server (`-f image=<server>`),
+`expected-plugins.<node>.txt` is per node, and `--only <server>` bumps one server. The two fabric
+servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.py` refuses any drift.
 
 ## Gotchas that have already cost time
 

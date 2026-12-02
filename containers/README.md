@@ -1,24 +1,29 @@
 # Container images
 
-Four server images, built by GitHub Actions (`.github/workflows/containers.yml`) and
-pushed to **ghcr.io**. The uCore VMs only ever pull — they need no build toolchain, no
-source checkout, and no JDK.
+One image **per server** — `lobby`, `knighted`, `survival`, `neoforge` and `velocity` — built by
+GitHub Actions (`.github/workflows/containers.yml`) and pushed to **ghcr.io**. The uCore VMs only
+ever pull — they need no build toolchain, no source checkout, and no JDK.
 
-`images.json` is the single source of truth for versions, sha256 pins and the plugins
-each image carries. The workflow reads it to build its matrix; edit it and push to bump
-anything.
+`images.json` is the single source of truth: one entry per server, each declaring the **base** it
+is built from (`type`), the version and sha256 pins, and the plugins *that server* carries. The
+workflow reads it to build its matrix; edit it and push to bump anything.
 
-| image | version | artifact | why |
-|---|---|---|
-| `papermc` | `paper-26.3-258.jar` | Bukkit/Paper plugin API + OPanel |
-| `neoforge` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
-| `velocity` | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
-| `fabric` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
+| base (`type`) | servers built from it | artifact | why |
+|---|---|---|---|
+| `papermc` | `knighted` | `paper-26.3-258.jar` | Bukkit/Paper plugin API + OPanel |
+| `neoforge` | `neoforge` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
+| `velocity` | the proxy VM | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
+| `fabric` | `lobby`, `survival` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
+
+Two servers of one base are two images: same Dockerfile, same base layers, different plugin stage
+and different tag. A mod added to `survival` never reaches `lobby`, and each server is promoted on
+its own — which is why the plugin lists are written out in full per server instead of inherited:
+the entry *is* what that server runs.
 
 Versions live in `containers/images.json` and are deliberately not repeated here: the table
 duplicated them once and went stale the same week the scheme was written.
 
-**One base for all four:** `eclipse-temurin:25-jre-ubi10-minimal` (glibc, 136 MB
+**One base for every image:** `eclipse-temurin:25-jre-ubi10-minimal` (glibc, 136 MB
 compressed), kept current by Adoptium. `fabric` additionally uses the
 `25-jdk-ubi10-minimal` variant in its build stage, because the Fabric installer is a
 JDK app; nothing from that stage ships.
@@ -27,13 +32,13 @@ Why one base, and why this one:
 
 - **glibc, not musl, because of `neoforge`.** It pulls netty's native epoll
   (`linux-x86_64`, glibc-built) and mods can ship glibc natives — and a base shared by
-  all four therefore cannot be Alpine.
+  every image therefore cannot be Alpine.
 - **Temurin, not a hand-rolled Debian.** Adoptium publishes `alpine`, `jammy`, `noble`,
   `resolute` and `ubi10-minimal` — there is no Debian family. A `debian:slim` base would
   mean installing the JRE ourselves from a tarball or a second apt repo, i.e. a second
   set of pins for a runtime Adoptium already publishes.
 - **No Ubuntu, by policy**, which leaves UBI 10 minimal as the glibc family.
-- The three pure-JVM images (papermc, velocity, fabric) are on UBI for the sake of one
+- The three pure-JVM bases (`papermc`, `velocity`, `fabric`) are on UBI for the sake of one
   shared base, not because they need glibc: they would run on Alpine at 78 MB instead of
   136 MB.
 - UBI minimal specifics: it has no `util-linux`, so **`/usr/sbin/nologin` does not exist** —
@@ -87,8 +92,9 @@ Deliberately minimal, per <https://exa.y2k.diy/garden/jvm-args/>:
 - `-XX:+ExitOnOutOfMemoryError` is the one addition, and it is operational rather than a
   tuning flag: an OOM'd server must die so the unit restarts instead of hanging.
 
-Tune the heap with `JAVA_MEMORY` (per image default: papermc/fabric `2G`, neoforge `4G`,
-velocity `512M`–`1G`). Extra flags go in `JAVA_OPTS`.
+Tune the heap with `JAVA_MEMORY` (per server type: `fabric` and `papermc` `2G`, `neoforge` `4G`,
+velocity `512M`–`1G`; `scripts/fleet/nodes.py` is where the fleet's values live). Extra flags go in
+`JAVA_OPTS`.
 
 ## Running one
 
@@ -102,11 +108,11 @@ The `podman run` below is for debugging an image by hand, not the fleet path. It
 unit's `ContainerName`, so stop the unit first and remove the container afterwards.
 
 ```sh
-podman run -d --name papermc-manual --init \
+podman run -d --name knighted-manual --init \
   --network host --memory 4g --stop-timeout 60 \
   -v /srv/<node>/data:/data:Z \
   -e EULA=true -e JAVA_MEMORY=2G \
-  ghcr.io/<owner>/pumpkin-fleet/papermc:26.3-258-p2
+  ghcr.io/<owner>/pumpkin-fleet/knighted:<version>
 ```
 
 Notes:
@@ -119,11 +125,11 @@ Notes:
 - `EULA=true` is required for `papermc`, `neoforge` and `fabric`; without it the container
   has no `eula.txt` and the server refuses to start. `velocity` needs no EULA.
 - `SERVER_PORT` only drives the healthcheck; the real port comes from each server's config.
-- **OPanel is on every game image upstream builds a jar for** — `papermc` installs
-  `opanel-paper.jar`, `fabric` installs `opanel-fabric.jar` (alongside Fabric API and LuckPerms,
-  all three seeded into `/data/mods` on a fresh volume or replaced when stale; without
+- **OPanel is on every game server upstream builds a jar for** — `knighted` installs
+  `opanel-paper.jar`, `lobby` and `survival` install `opanel-fabric.jar` (alongside Fabric API and
+  LuckPerms, all three seeded into `/data/mods` on a fresh volume or replaced when stale; without
   fabric-api the loader refuses to boot: `Mod 'OPanel' requires any version of fabric-api`).
-  Two images have no jar to install, and `containers/images.json` says so in their `excluded`
+  Two servers have no jar to install, and `containers/images.json` says so in their `excluded`
   lists so the gap does not read as an oversight: `neoforge` (upstream's newest NeoForge build
   is for MC 1.21.5, this node is 26.2, and `opanel-forge-26.3` is MinecraftForge, not NeoForge)
   and `velocity` (upstream publishes no proxy artifact at all).
@@ -144,7 +150,7 @@ Notes:
   else: the proxy rewrites its own file on shutdown, so comments and operator edits survive.
   Upstream ships `player-info-forwarding-mode = "NONE"`, so **a proxy that has merely started
   forwards nothing** — "is it up" is not the question, `grep` the file is.
-- The three backend images (`papermc`, `fabric`, `neoforge`) set their own front door from
+- Every backend server (the `papermc`, `fabric` and `neoforge` bases) sets its own front door from
   `VELOCITY_SECRET` in the unit: `online-mode=false`, BungeeCord forwarding off, and the secret
   written into the file their software owns (`config/paper-global.yml`,
   `config/FabricProxy-Lite.toml`, `config/proxy-compatible-forge.toml`). No secret in the unit
@@ -168,11 +174,15 @@ Notes:
    that ships plugins always names its plugin revision, which is what makes a promotion
    readable from the tag alone.
 2. Open a PR. `scripts/ci_gate.py` refuses a `plugins`/args change that leaves the version
-   alone, and the matrix is only the images whose entry changed — an untouched image is
-   never rebuilt under its own published tag.
-3. Merge. CI builds `<image>:<version>` and `<image>:stable-next`; the canary node follows
-   `stable-next`, then a `workflow_dispatch` naming that digest moves `<image>:stable`, and
-   the rest of the fleet converges on its podman timer.
+   alone, refuses a `type` with no `containers/<type>/Dockerfile` to build from, and the matrix is
+   only the servers whose entry changed — an untouched server is never rebuilt under its own
+   published tag.
+3. Merge. CI builds `pumpkin-fleet/<server>:<version>` and `:stable-next`; the canary node follows
+   `<canary>:stable-next`, then a `workflow_dispatch` naming that digest moves `<server>:stable`,
+   and that server converges on its podman timer. **Channels are per server:** promoting `knighted`
+   moves `knighted:stable` and leaves `lobby`, `survival` and `neoforge` wherever they were, so a
+   fleet-wide server bump is one dispatch per server (and `scripts/fleet/prove-images.py` is how the
+   servers the canary does not run get proven first).
 4. **Rollback is promote-only.** Dispatch again with the older version tag's digest and
    `stable` moves to bytes CI actually published. Never roll back by merging a revert of
    `images.json`: the gate rejects a plugin revision that goes backwards within the same
@@ -193,13 +203,13 @@ Notes:
    `note: neoforge: 26.3.0.115 -> 26.2.0.95-p1 (declared downgrade: …)` on every CI run, because
    a green build must not hide a server going back. `neoforge` carries one: its loader is pinned
    to `26.2.0.95` because PCF covers MC 26.2. The key is refused once it stops being true.
-5. **Seeding a channel costs no build.** An image whose entry never changes (`velocity`,
-   `neoforge`) gets its `stable` by dispatching `image` + the digest of its published version
-   tag: `promote.sh` accepts a digest matching any published tag, so this is a retag, not a
+5. **Seeding a channel costs no build.** A server whose entry never changes (`velocity`,
+   `neoforge`) gets its `stable` by dispatching `image=<server>` + the digest of its published
+   version tag: `promote.sh` accepts a digest matching any published tag, so this is a retag, not a
    rebuild. `workflow_dispatch` with only an `image` and no digest is the other lever — it
-   forces that image into the matrix even when its entry did not change, for a Dockerfile-only
-   fix — and it *does* re-publish the version tag with a new digest. That is why it is a
-   deliberate human decision and not the seeding path.
+   forces that server into the matrix even when its entry did not change, for a base Dockerfile fix
+   shared by several servers — and it *does* re-publish the version tag with a new digest. That is
+   why it is a deliberate human decision and not the seeding path.
 
 A deploy tracks `stable`, so a promote reaches the running fleet on its next podman timer
 tick; nothing else about a running server changes until the tag moves.

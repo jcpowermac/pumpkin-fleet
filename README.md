@@ -26,7 +26,8 @@ Game nodes are uCore (FCOS-based, immutable) KVM VMs. Infra nodes are LXC.
 | 205 | `velocity` | 10.10.10.52 | not built yet — Velocity runs here as a container |
 
 What server type each node runs is `scripts/fleet/nodes.py`: `lobby` and `survival` are
-`fabric`, `knighted` is `papermc`, `neoforge` is `neoforge`.
+`fabric`, `knighted` is `papermc`, `neoforge` is `neoforge`. Each node pulls its **own** image —
+`pumpkin-fleet/<name>` — built from that type's base, with its own plugin set.
 
 The servers themselves run as containers on those VMs. Images are built by GitHub
 Actions and pulled from ghcr.io — see `containers/README.md`.
@@ -37,9 +38,9 @@ Actions and pulled from ghcr.io — see `containers/README.md`.
 |---|---|
 | `docs/operations.md` | The operator guide: diagrams, runbooks, command reference. |
 | `configs/pins.env` | Every pinned value in the fleet (IPs, VMIDs, image tags, channels, reboot window, data device, PVE host). Single source; scripts `source` it. |
-| `containers/` | `images.json` (server versions + sha256 pins + the plugins each image carries) and one Dockerfile per image: `papermc`, `fabric`, `velocity`, `neoforge`. Built in CI. |
+| `containers/` | `images.json` — one entry per **server** (its base `type`, version + sha256 pins, and the plugins *that server* carries) — and one Dockerfile per **base**: `papermc`, `fabric`, `velocity`, `neoforge`. Built in CI. |
 | `recipes/fleet.yml` | BlueBuild recipe for the node OS image (`ghcr.io/jcpowermac/pumpkin-os`: uCore + sssd + python3). |
-| `.github/workflows/` | `containers.yml` builds/pushes the four images and is the only thing that moves a server channel; `os.yml` builds the OS image daily and is the only thing that moves `pumpkin-os:stable`; `bump-plugins.yml` opens the weekly plugin bump PR. |
+| `.github/workflows/` | `containers.yml` builds/pushes one image per server and is the only thing that moves a server's channel; `os.yml` builds the OS image daily and is the only thing that moves `pumpkin-os:stable`; `bump-plugins.yml` opens the weekly plugin bump PR. |
 | `scripts/fleet/` | The node lifecycle: `15-ensure-data-disks.sh` (world zvol + `scsi1`), `20-create-nodes.sh` (create/recreate the VMs), `25-migrate-data.sh` (move a world onto the zvol), `mount.py`, `10-make-template.sh`. |
 | `scripts/` | `resolve_plugins.py` (plugin resolution + pins), `ci_gate.py` (what may be published), `promote.sh` (channel moves), `render_quadlet.py` (node units), `fleet/reboot-gate.py` + `fleet/verify-plugins.py` (run on the node), `mc-ping.py`. |
 | `templates/fleet.ign.butane` | Per-node Ignition (envsubst → butane → ignition). Sets hostname + static IP, rebases to uCore, reboots, then enables Cockpit + QGA. |

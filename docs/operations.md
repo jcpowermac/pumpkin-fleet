@@ -19,7 +19,7 @@ and plans this repo implements.
 
 ## 1. The fleet
 
-| VMID | Name | IP | Workload | Image | Image channel |
+| VMID | Name | IP | Workload | Server type | Image channel |
 |---|---|---|---|---|---|
 | 201 | `lobby` | 10.10.10.54 | Fabric + OPanel, 3 g / 2 G — the server a player lands on (`PROXY_TRY`) | `fabric` | `stable` |
 | 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
@@ -29,11 +29,16 @@ and plans this repo implements.
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
 
+The **Server type** column names the base a node is built from; the node itself pulls
+`pumpkin-fleet/<name>` — its own image (`containers/images.json` has one entry per server, and its `type` is
+this column). Two servers of one base share the base's layers and differ only in the plugins baked
+into them, so `lobby` and `survival` are separate images with separate channels.
+
 **One shape problem, measured, not yet fixed.** Every game VM is created at
 `SPIKE_MEM_MB=4096`, while the node table gives `neoforge` a `6g` container: the cgroup limit sits
 above the host's RAM, so the kernel kills java before the limit ever means anything. No `204` exists
 yet, which is why nothing has bitten. Either that VM gets its own memory pin or `neoforge`'s limit
-comes down; `scripts/fleet/prove-images.py` will fail the type rather than paper over it (§5.13).
+comes down; `scripts/fleet/prove-images.py` will fail that server rather than paper over it (§5.13).
 
 What runs where is data: `scripts/fleet/nodes.py` maps each node to a **server type**, and the type
 names the image and the container limits. A node never names an image, so `lobby` and `survival` —
@@ -80,7 +85,7 @@ flowchart TB
       V204["204 neoforge 10.10.10.57"]
     end
   end
-  GHCR[("ghcr.io<br/>pumpkin-fleet/papermc :stable :stable-next<br/>pumpkin-fleet/velocity :stable<br/>pumpkin-os :stable :latest")]
+  GHCR[("ghcr.io<br/>pumpkin-fleet/lobby :stable<br/>pumpkin-fleet/knighted :stable :stable-next<br/>pumpkin-fleet/survival :stable<br/>pumpkin-fleet/neoforge :stable<br/>pumpkin-fleet/velocity :stable<br/>pumpkin-os :stable :latest")]
   GH["GitHub Actions<br/>containers.yml / os.yml / bump-plugins.yml"]
   GIT["this repo<br/>containers/images.json + configs/pins.env"]
   CLIENT["Minecraft client"]
@@ -131,12 +136,12 @@ Boot starts come from its `[Install] WantedBy=default.target` on every `daemon-r
 ```mermaid
 flowchart LR
   subgraph LAPTOP["laptop (this repo)"]
-    M["containers/images.json<br/>version + sha256 + plugins"]
+    M["containers/images.json<br/>one entry per server: type + version + sha256 + plugins"]
     R["scripts/resolve_plugins.py<br/>--check / --dry-run / --bump"]
   end
   subgraph CI["GitHub Actions"]
     G["scripts/ci_gate.py<br/>refuses any change that would re-push a published version tag"]
-    B["build + push<br/>IMAGE:VERSION-pN and :stable-next"]
+    B["build + push<br/><server>:VERSION-pN and :stable-next"]
     P["promote job (workflow_dispatch)<br/>scripts/promote.sh"]
     BOT["bump-plugins.yml (cron, Wed 06:00)<br/>opens the bump PR, gates itself"]
   end
@@ -190,7 +195,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Declared: add name + source + mc to containers/images.json
+  [*] --> Declared: add name + source + mc to that server's entry in containers/images.json
   Declared --> Resolved: resolve_plugins.py --dry-run (URL + sha256 from hangar/modrinth/github)
   Resolved --> PR: bump bot or a human commit
   PR --> Built: ci_gate passes -> image VERSION-pN, plugins baked in the plugins stage with sha256sum -c
@@ -198,7 +203,7 @@ stateDiagram-v2
   Built --> Canary: 202 converges on stable-next, verify-plugins says ok
   Canary --> Promoted: promote dispatch with that digest -> stable
   Canary --> Abandoned: never promoted, stable never moved
-  Promoted --> Fleet: 201 203 204 converge on stable
+  Promoted --> Fleet: that one server's node converges on stable (channels are per server)
   Promoted --> RolledBack: promote an older published digest
 ```
 
@@ -209,11 +214,11 @@ it resolves a newer compatible artifact.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Published: merge built IMAGE:VERSION-pN and moved stable-next
+  [*] --> Published: merge built <server>:VERSION-pN and moved its stable-next
   Published --> Judged: human joins the canary, checks the server
-  Judged --> Promote: gh workflow run containers.yml -f image=X -f digest=sha256:...
+  Judged --> Promote: gh workflow run containers.yml -f image=<server> -f digest=sha256:...
   Promote --> Stable: promote.sh found that digest under a published tag, retagged stable to it
-  Promote --> Refused: digest matches no published tag of that image
+  Promote --> Refused: digest matches no published tag of that server
   Stable --> RolledBack: same dispatch with an older version tag's digest
   RolledBack --> Stable
   Published --> ForceBuild: dispatch with image only, no digest (rebuild after a Dockerfile-only fix)
@@ -223,6 +228,10 @@ stateDiagram-v2
 Rollback is **promote-only**. Merging a revert onto a `-pN` that ghcr already published would
 re-push that tag with new bytes, so `ci_gate.py` refuses it: revert forward as a new `-pN`, or
 promote the old digest.
+
+A promote moves **one server's** channel. `knighted:stable` moving does not touch `lobby`,
+`survival` or `neoforge`, so a fleet-wide plugin bump is one dispatch per server — after
+§5.13 has proved the servers the canary does not run.
 
 ### 4.4 OS updates and the reboot gate
 
@@ -273,7 +282,7 @@ directory, so the runbooks and a container bind keep working.
 
 ```bash
 uv run python scripts/resolve_plugins.py --dry-run          # what would change, nothing written
-uv run python scripts/resolve_plugins.py --bump --only papermc
+uv run python scripts/resolve_plugins.py --bump --only knighted   # one server's entry (default: all)
 uv run python scripts/resolve_plugins.py --check            # CI's form: non-zero if the manifest is stale
 git diff containers/images.json                             # read it like a review
 ```
@@ -302,10 +311,18 @@ expected-jar file, firewall ports, cockpit visibility drop-ins, the verify and r
 `podman-auto-update.timer`. It **refuses** rather than guessing a disk.
 
 **Changing what type of server a node is** (edit `NODE_TYPES` in `scripts/fleet/nodes.py`) needs one
-thing the deploy will not do for you: a *restart*. `systemctl --user start` is a no-op on a running
-unit, which is what keeps every redeploy from bouncing a live server, so the new image would sit in
+thing the deploy will not do for you: a *restart*. The node's plugins do not move with the type —
+they live in the node's own entry in `containers/images.json` — so switching `lobby` from `fabric` to
+`papermc` also means giving that entry a Paper plugin set (a `type` with no
+`containers/<type>/Dockerfile` is refused by `ci_gate.py`). `systemctl --user start` is a no-op on a
+running unit, which is what keeps every redeploy from bouncing a live server, so the new image would sit in
 the unit while the old type kept serving. The deploy now catches that and refuses, naming the
 command:
+
+Before the first deploy of a name ghcr has never served (`pumpkin-fleet/lobby:stable` after a rename
+or a split), seed that channel: dispatch `containers.yml` with `image=<server>` plus the digest of its
+published version tag — a retag, no rebuild (`containers/README.md` step 5). A deploy that pulls a tag
+that does not exist fails on the pull, not silently.
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit lobby tasks/gameserver.py        # refuses, by design
@@ -333,33 +350,38 @@ deploy). On the node itself: `cat /run/fleet-verify.status`, `systemctl status f
 
 ### 5.5 Promote: canary -> fleet
 
-Promote the **canary's own image** once you have joined it, and prove the *other* server types
-first (§5.13): a channel move for `fabric` or `neoforge` is otherwise a promotion nothing has run.
+Promote the **canary's own server** once you have joined it, and prove the *other* servers first
+(§5.13): a channel move for `lobby`, `survival` or `neoforge` is otherwise a promotion nothing has
+run. One dispatch per server — channels are per server.
 
 ```bash
 # 1. join the canary while it is on stable-next:  10.10.10.55:25565
 # 2. take the digest 202 actually runs:
 ssh core@10.10.10.55 "podman inspect --format '{{.ImageDigest}}' knighted"
 # 3. move stable to it (registry-side retag, no rebuild):
-gh workflow run containers.yml -f image=papermc -f digest=sha256:<digest>
+gh workflow run containers.yml -f image=knighted -f digest=sha256:<digest>
+# ... and once each for the servers you proved: image=lobby, image=survival, image=neoforge
 ```
 
 Same shape for the OS: `gh workflow run os.yml -f digest=sha256:<latest's digest>`.
 
 ### 5.6 Roll back
 
-`gh workflow run containers.yml -f image=<image> -f digest=sha256:<digest of an older published version tag>`.
-Nothing else to do: the nodes converge on `stable` on their own timer. A digest that is not one
-ghcr already serves for that image is refused by design.
+`gh workflow run containers.yml -f image=<server> -f digest=sha256:<digest of an older published
+version tag>`.
+Nothing else to do: the node converges on `stable` on its own timer. A digest that is not one
+ghcr already serves for that server is refused by design. Roll back one server, not the fleet: each
+channel moves on its own.
 
 A rejected canary rolls back the same way, on the canary channel instead:
 `-f target_tag=stable-next`. That input is the only supported way to move a channel tag — the
 gate refuses to re-publish reverted content, so without it the lever would be a laptop
 `docker buildx imagetools create` against the registry.
 
-To rebuild an image whose manifest entry did not change (a Dockerfile-only fix), dispatch with
+To rebuild a server whose manifest entry did not change (a base Dockerfile fix), dispatch with
 `image` only and no `digest` — that force-rebuilds and re-publishes the version tag, which is a
-human decision, not something CI does on its own.
+human decision, not something CI does on its own. A base is shared, so fix `fabric` and rebuild both
+`lobby` and `survival`.
 
 ### 5.7 Give a node its world disk (once per node)
 
@@ -467,8 +489,8 @@ sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing 
 
 ### 5.12 The panel (OPanel)
 
-Every game image upstream builds a jar for carries OPanel (`papermc`, `fabric`), so the deploy
-opens **3000/tcp** on those nodes and closes it where there is no panel (`neoforge`; see
+Every game server upstream builds a jar for carries OPanel (`knighted`, `lobby`, `survival`), so the
+deploy opens **3000/tcp** on those nodes and closes it where there is no panel (`neoforge`; see
 `containers/README.md` for what upstream cannot build). `tasks/gameserver.py` derives that from
 `containers/images.json`, so the port is never a separate decision.
 
@@ -495,24 +517,24 @@ node onto a new `stable`. To land a promotion while you are here:
 
 Then `podman logs --since 5m <node> | grep -i opanel` should show the version you published.
 
-### 5.13 Prove every server type (the canary rig)
+### 5.13 Prove every server (the canary rig)
 
-The canary is a node, so `stable-next` only ever exercises the one image that node runs. This is the
-half that covers the others: boot each game image on the canary, confirm a real status ping answers,
-stop it cleanly, next type. The servers share `Network=host` and all bind `25565`, so one at a time
+The canary is a node, so `stable-next` only ever exercises the one server that node runs. This is the
+half that covers the others: boot each server image on the canary, confirm a real status ping answers,
+stop it cleanly, next server. The servers share `Network=host` and all bind `25565`, so one at a time
 is not a tuning choice.
 
 ```bash
-python3 scripts/fleet/prove-images.py                      # every game image at stable-next
+python3 scripts/fleet/prove-images.py                      # every server image at stable-next
 python3 scripts/fleet/prove-images.py --channel stable     # after a promote, or on a schedule
-python3 scripts/fleet/prove-images.py --node lobby         # another host, e.g. to debug one image
+python3 scripts/fleet/prove-images.py --node lobby         # another host, e.g. to debug one server
 python3 scripts/fleet/prove-images.py --dry-run            # what it would run, touching nothing
 ```
 
 It **stops `CANARY_NODE`'s own container** for the run and puts it back on the way out (including
-when an image fails), and it **refuses outright if anyone is playing**. Proof volume per type
-(`prove-<image>`) is reused, so a second run boots *on an existing world* — which is what promoting
-an image does to a node; reset one with `podman volume rm prove-<image>` on the node. The stopped
+when an image fails), and it **refuses outright if anyone is playing**. Proof volume per server
+(`prove-<server>`) is reused, so a second run boots *on an existing world* — which is what promoting
+an image does to a node; reset one with `podman volume rm prove-<server>` on the node. The stopped
 container is left behind so `podman logs prove-<image>` is there after a failure. Exit is non-zero if
 any type failed, and each line says what happened.
 
@@ -532,7 +554,7 @@ Run it before promoting an image the canary does not run, and after any change t
 
 | Command | Where it runs | What it does |
 |---|---|---|
-| `scripts/resolve_plugins.py [--check \| --dry-run \| --bump] [--only <image>]` | laptop | resolves plugin artifacts from hangar/modrinth/github, computes sha256, rewrites the manifest |
+| `scripts/resolve_plugins.py [--check \| --dry-run \| --bump] [--only <server>]` | laptop | resolves plugin artifacts from hangar/modrinth/github, computes sha256, rewrites that server's entry in the manifest |
 | `scripts/ci_gate.py --base <json> --head <json> [--matrix] [--force-image <name>]` | laptop/CI | refuses unsafe publishes, prints the build matrix |
 | `scripts/promote.sh` (env `PREFIX IMAGE DIGEST [TARGET_TAG]`) | laptop/CI | moves a channel tag to a digest ghcr already serves |
 | `scripts/render_quadlet.py` | laptop | generates the quadlet, mount, verify and reboot units |
@@ -547,14 +569,14 @@ Run it before promoting an image the canary does not run, and after any change t
 | `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`, sha256-verified pinned binary, sshd removed); **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
 | `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, restart-and-verify with rollback (3.8's CLI has no `validate`); the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
-| `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]` | laptop | boots and status-pings every game image on the canary, one at a time (§5.13); **stops that node's server** and refuses if anyone is playing |
-| `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, each type's image and container limits, and the image registry |
+| `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]` | laptop | boots and status-pings every server image on the canary, one at a time (§5.13); **stops that node's server** and refuses if anyone is playing |
+| `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, each type's base and container limits, and the image registry (a server's image is named for the node, so it is not in the table) |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |
 | `tasks/proxy.py` | laptop via pyinfra | deploy the Velocity proxy on VM 205, generate the forwarding secret |
 | `python3 scripts/mc-ping.py <ip> <port>` | laptop | a Minecraft status ping — proves the port answers, nothing about who can log in |
-| `gh workflow run containers.yml -f image=X [-f digest=...]` | laptop | force-rebuild, or promote/roll back a channel |
+| `gh workflow run containers.yml -f image=<server> [-f digest=...]` | laptop | force-rebuild, or promote/roll back **that server's** channel |
 | `gh workflow run os.yml -f digest=...` | laptop | promote/roll back `pumpkin-os:stable` |
 
 ### 6.1 The edge (LXC 106): certificates, upgrades, restore
@@ -651,7 +673,9 @@ listeners instead of twenty-two, and every certificate renews without you.
 | Rebooting when the server answered | `reboot-gate.py` | an answered node is a working node; silence decides |
 | Deploying a node whose running container is a different **server type** | `tasks/gameserver.py` | a deploy never bounces a live server; the restart is the operator's, so the deploy says so and names the command |
 | Proving images while the canary hosts players | `prove-images.py` | the run stops that node's server; §5.13 |
-| Proving a game image that no server type in `nodes.py` ships | `prove-images.py` | its container limits would be a guess |
+| A manifest entry whose `type` is not a game type in `nodes.py` | `prove-images.py` skips it; `tests/test_node_lists_agree.py` refuses it | the rig proves every server, and a server nobody proves is a fleet bug |
+| A manifest entry whose `type` has no `containers/<type>/Dockerfile` | `ci_gate.py` | the build would fail on a path nothing can build from, in a runner log instead of here |
+| Two servers of one base disagreeing about a plugin they both declare, or about their base version | `tests/test_node_lists_agree.py` | the type exists so they cannot drift; duplicated pins are only safe while something checks them |
 
 ---
 

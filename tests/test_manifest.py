@@ -154,3 +154,31 @@ def test_knighted_plugin_set_is_exact():
     assert {p["install_as"] for p in IMAGES["knighted"]["plugins"]} == {
         "LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar",
         "opanel-paper.jar"}
+
+
+def _mc_series(image: dict) -> str | None:
+    """The Minecraft series this server's `args` pin, in the shape plugin `mc` lists spell it."""
+    args = image.get("args") or {}
+    if "FABRIC_MC" in args:
+        return args["FABRIC_MC"]
+    if "PAPER_VERSION" in args:
+        return args["PAPER_VERSION"].split("-")[0]
+    if "NEOFORGE_VERSION" in args:
+        return ".".join(args["NEOFORGE_VERSION"].split(".")[:2])
+    return None  # the proxy has no Minecraft version to be compatible with
+
+
+def test_plugins_declare_mc_for_their_image():
+    """A plugin's `mc` list is both what the resolver selects a build with and the record of what it
+    supports, so it has to name the series of the server the plugin is baked into. The case that
+    hurts is `neoforge`: moving `NEOFORGE_VERSION` past Proxy Compatible Forge's ceiling passes CI,
+    pulls green and kills the node at mod construction with `NoSuchFieldError: ModConfig$Type COMMON`
+    (spike-notes §20) — so the loader's series and PCF's `mc` are checked against each other here."""
+    for name, image in IMAGES.items():
+        series = _mc_series(image)
+        if series is None:
+            continue
+        for plugin in image.get("plugins", []):
+            assert series in plugin.get("mc", []), (
+                f"{name} pins Minecraft {series}, but {plugin['name']} declares mc={plugin.get('mc')}"
+            )

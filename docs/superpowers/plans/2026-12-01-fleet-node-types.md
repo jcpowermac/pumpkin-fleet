@@ -41,13 +41,13 @@
 - Consumes: nothing new.
 - Produces: `SERVER_TYPES: dict[str, ServerType]` where `ServerType` is a `NamedTuple(image: str, memory: str, java_memory: str)`; `NODE_TYPES: dict[str, str]` (insertion-ordered, lobby first); `node_names() -> tuple[str, ...]`; `type_for(node: str) -> str`; `limits_for(node: str) -> ServerType`. Unknown node raises `KeyError` naming the valid names.
 
-- [ ] **Step 1: Write the failing test** `tests/test_nodes_table.py`: the four nodes map to the four types in the spec table; `type_for("lobby") == "fabric"`; `limits_for("neoforge")` is `("neoforge", "6g", "4G")`; `node_names()` is `("lobby", "knighted", "survival", "neoforge")`; `type_for("plugins")` raises with `"knighted"` in the message.
-- [ ] **Step 2: Run it, confirm `ModuleNotFoundError: nodes`.**
-- [ ] **Step 3: Implement `scripts/fleet/nodes.py`** — two module-level dicts (the exact table and limits are in Global Constraints), the three helpers, and the docstring explaining why the type is a level: a node names a type, the type names the image and its limits, so a second node of the same type needs nothing new.
-- [ ] **Step 4: `tasks/gameserver.py`** — replace `WORKLOADS` with `node_type = nodes.type_for(node)` / `st = nodes.limits_for(node)`, keeping the local names `image_name`, `mem`, `java_mem` so the rest of the file is untouched.
-- [ ] **Step 5: `scripts/fleet/proxy.py`** — `NODES = node_names()`; delete the literal tuple. `proxy_servers()` still resolves `IP_<NAME>` from pins.
-- [ ] **Step 6: Run `uv run pytest -q tests/test_nodes_table.py tests/test_proxy_helpers.py tests/test_gameserver_deploy.py -q`; expect PASS** (if a proxy helper test hardcodes the old tuple, that is Task 2's rename surfacing, not this one's — leave it and note it).
-- [ ] **Step 7: Commit** `feat(gameserver): a node names a server type, the type names the image`
+- [x] **Step 1: Write the failing test** `tests/test_nodes_table.py`: the four nodes map to the four types in the spec table; `type_for("lobby") == "fabric"`; `limits_for("neoforge")` is `("neoforge", "6g", "4G")`; `node_names()` is `("lobby", "knighted", "survival", "neoforge")`; `type_for("plugins")` raises with `"knighted"` in the message.
+- [x] **Step 2: Run it, confirm `ModuleNotFoundError: nodes`.**
+- [x] **Step 3: Implement `scripts/fleet/nodes.py`** — two module-level dicts (the exact table and limits are in Global Constraints), the three helpers, and the docstring explaining why the type is a level: a node names a type, the type names the image and its limits, so a second node of the same type needs nothing new.
+- [x] **Step 4: `tasks/gameserver.py`** — replace `WORKLOADS` with `node_type = nodes.type_for(node)` / `st = nodes.limits_for(node)`, keeping the local names `image_name`, `mem`, `java_mem` so the rest of the file is untouched.
+- [x] **Step 5: `scripts/fleet/proxy.py`** — `NODES = node_names()`; delete the literal tuple. `proxy_servers()` still resolves `IP_<NAME>` from pins.
+- [x] **Step 6: Run `uv run pytest -q tests/test_nodes_table.py tests/test_proxy_helpers.py tests/test_gameserver_deploy.py -q`; expect PASS** (if a proxy helper test hardcodes the old tuple, that is Task 2's rename surfacing, not this one's — leave it and note it).
+- [x] **Step 7: Commit** `feat(gameserver): a node names a server type, the type names the image`
 
 ### Task 2: The rename, and the test that keeps the lists honest
 
@@ -60,13 +60,13 @@
 - Consumes: `nodes.node_names()`, `nodes.type_for()`.
 - Produces: nothing new; pins names `VMID_KNIGHTED`, `IP_KNIGHTED`, `VMID_SURVIVAL`, `IP_SURVIVAL` (read by `20-create-nodes.sh`, `15-ensure-data-disks.sh` and `proxy.proxy_servers()` through `IP_<NAME>`).
 
-- [ ] **Step 1: Write the failing guard test** `tests/test_node_lists_agree.py`, one assertion per source, each naming the source in its failure message. Read the sources without executing them: `inventory/hosts.py` and `tasks/gameserver.py` by `ast` (the latter for the `nodes.NODE_TYPES` literal it now imports is not needed — read `scripts/fleet/nodes.py` directly), the three shell scripts by regex over their `NODES=( … )` blocks and `25-migrate-data.sh`'s `case` pattern, `pins.env` by `render_quadlet.pin()`. Assert: all six node sets equal `nodes.node_names()`; every node has `VMID_*` and `IP_*`; `CANARY_NODE` and `PROXY_TRY` each name a node; `proxy.NODES == nodes.node_names()`.
-- [ ] **Step 2: Run it; expect FAIL naming `plugins`/`vanilla` in each source.** This is the test that proves the rename is complete, so write it before renaming.
-- [ ] **Step 3: Rename.** `plugins`→`knighted`, `vanilla`→`survival` in pins (`VMID_*`, `IP_*`, `CANARY_NODE=knighted`), `inventory/hosts.py`, the two `NODES` arrays, `25-migrate-data.sh`'s `case`, and the three "this fleet: …" usage strings. Keep every VMID and IP value where it was.
-- [ ] **Step 4: Re-run the guard test; expect PASS.**
-- [ ] **Step 5: Fix the existing suites** that name the old nodes (`tests/test_pve_scripts.py:27,209,655,871-957`, `tests/test_gameserver_deploy.py:29,393`, `tests/test_proxy_helpers.py:28,53-55`, `tests/test_render_quadlet.py:305`, `tests/test_proxy_config.sh:35`, `tests/test_create_nodes_render.sh:58`) by substituting the names, changing no assertion logic. Keep at least one test that a `--only=<old name>` run still refuses, so a retired name cannot be rebuilt by typo.
-- [ ] **Step 6: `uv run pytest -q` plus the three shell suites; expect the baseline green.**
-- [ ] **Step 7: Commit** `refactor(fleet): retable the nodes — lobby fabric, knighted, survival`
+- [x] **Step 1: Write the failing guard test** `tests/test_node_lists_agree.py`, one assertion per source, each naming the source in its failure message. Read the sources without executing them: `inventory/hosts.py` and `tasks/gameserver.py` by `ast` (the latter for the `nodes.NODE_TYPES` literal it now imports is not needed — read `scripts/fleet/nodes.py` directly), the three shell scripts by regex over their `NODES=( … )` blocks and `25-migrate-data.sh`'s `case` pattern, `pins.env` by `render_quadlet.pin()`. Assert: all six node sets equal `nodes.node_names()`; every node has `VMID_*` and `IP_*`; `CANARY_NODE` and `PROXY_TRY` each name a node; `proxy.NODES == nodes.node_names()`.
+- [x] **Step 2: Run it; expect FAIL naming `plugins`/`vanilla` in each source.** This is the test that proves the rename is complete, so write it before renaming.
+- [x] **Step 3: Rename.** `plugins`→`knighted`, `vanilla`→`survival` in pins (`VMID_*`, `IP_*`, `CANARY_NODE=knighted`), `inventory/hosts.py`, the two `NODES` arrays, `25-migrate-data.sh`'s `case`, and the three "this fleet: …" usage strings. Keep every VMID and IP value where it was.
+- [x] **Step 4: Re-run the guard test; expect PASS.**
+- [x] **Step 5: Fix the existing suites** that name the old nodes (`tests/test_pve_scripts.py:27,209,655,871-957`, `tests/test_gameserver_deploy.py:29,393`, `tests/test_proxy_helpers.py:28,53-55`, `tests/test_render_quadlet.py:305`, `tests/test_proxy_config.sh:35`, `tests/test_create_nodes_render.sh:58`) by substituting the names, changing no assertion logic. Keep at least one test that a `--only=<old name>` run still refuses, so a retired name cannot be rebuilt by typo.
+- [x] **Step 6: `uv run pytest -q` plus the three shell suites; expect the baseline green.**
+- [x] **Step 7: Commit** `refactor(fleet): retable the nodes — lobby fabric, knighted, survival`
 
 ### Task 3: The proof rig
 
@@ -79,12 +79,12 @@
 - Consumes: `nodes.limits_for`, `nodes.node_names`, `render_quadlet.pin`, `containers/images.json`.
 - Produces: `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]`, exit 0 only when every game image booted, answered a status ping and stopped cleanly. Functions: `game_images(images_json: list[dict]) -> list[str]`; `prove(image: str, channel: str, limits: ServerType, host: str, run=subprocess.run) -> Result`; `main(argv, run=subprocess.run) -> int`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_prove_images.py`, driving `main` with a fake `run` that records argv: (a) every `images.json` entry except `velocity` is proved, in file order, each with `JAVA_MEMORY` and `--memory` from the type table and `-v prove-<image>:/data:Z`; (b) a server answering with `"players": {"online": 2}` aborts before any `podman run`, exit non-zero, nothing stopped; (c) when `podman run` succeeds but the container leaves `running`, the rig fails, prints the last 40 log lines, and the `systemctl --user start <node>.service` restore still appears in the recorded calls; (d) `--dry-run` prints the commands and runs none of them; (e) a clean cycle calls `podman stop -t 60` then requires `exited`.
-- [ ] **Step 2: Run; expect FAIL `ModuleNotFoundError: prove_images`.**
-- [ ] **Step 3: Implement `scripts/fleet/prove-images.py`** per the spec's "The proof rig": resolve `<ip>` from `CANARY_NODE` (or `--node`) via `IP_<NAME>`, install nothing, and run everything through one `run(ssh_args(cmd))` helper so the tests see the commands. Sequence: ping players → `systemctl --user stop` → per image `podman run -d --name prove-<image> --network host --memory <limit> -e EULA=true -e JAVA_MEMORY=<heap> -v prove-<image>:/data:Z --stop-timeout 60 <registry>/<image>:<channel>` → poll `/usr/local/lib/fleet/mc-ping.py 127.0.0.1 25565` every 5 s to 300 s, requiring `players` in the JSON → `podman stop -t 60` → require `exited` → next. Restore the node's unit in a `finally`, print one line per image plus the failing log tail, exit non-zero on any failure. Default channel `pin("FLEET_CHANNEL_CANARY")`.
-- [ ] **Step 4: Add the deploy-side check** to `tasks/gameserver.py`, after `Start {node}.service`: compare the running container's image ref with the unit's, and refuse when the **repository** differs (`podman ps --format '{{.Image}}' --filter name=^<node>$`), with the message naming `systemctl --user restart {node}.service`; when only the tag differs, print that auto-update will follow. Test in `tests/test_gameserver_deploy.py`: switching a running lobby from `papermc:stable` to `fabric:stable` emits a command that fails naming the restart, and a tag-only change does not.
-- [ ] **Step 5: `uv run pytest -q`; expect PASS.**
-- [ ] **Step 6: Commit** `feat(fleet): prove every game image on the canary, and say when a node's running image is not the one the unit names`
+- [x] **Step 1: Write the failing tests** in `tests/test_prove_images.py`, driving `main` with a fake `run` that records argv: (a) every `images.json` entry except `velocity` is proved, in file order, each with `JAVA_MEMORY` and `--memory` from the type table and `-v prove-<image>:/data:Z`; (b) a server answering with `"players": {"online": 2}` aborts before any `podman run`, exit non-zero, nothing stopped; (c) when `podman run` succeeds but the container leaves `running`, the rig fails, prints the last 40 log lines, and the `systemctl --user start <node>.service` restore still appears in the recorded calls; (d) `--dry-run` prints the commands and runs none of them; (e) a clean cycle calls `podman stop -t 60` then requires `exited`.
+- [x] **Step 2: Run; expect FAIL `ModuleNotFoundError: prove_images`.**
+- [x] **Step 3: Implement `scripts/fleet/prove-images.py`** per the spec's "The proof rig": resolve `<ip>` from `CANARY_NODE` (or `--node`) via `IP_<NAME>`, install nothing, and run everything through one `run(ssh_args(cmd))` helper so the tests see the commands. Sequence: ping players → `systemctl --user stop` → per image `podman run -d --name prove-<image> --network host --memory <limit> -e EULA=true -e JAVA_MEMORY=<heap> -v prove-<image>:/data:Z --stop-timeout 60 <registry>/<image>:<channel>` → poll `/usr/local/lib/fleet/mc-ping.py 127.0.0.1 25565` every 5 s to 300 s, requiring `players` in the JSON → `podman stop -t 60` → require `exited` → next. Restore the node's unit in a `finally`, print one line per image plus the failing log tail, exit non-zero on any failure. Default channel `pin("FLEET_CHANNEL_CANARY")`.
+- [x] **Step 4: Add the deploy-side check** to `tasks/gameserver.py`, after `Start {node}.service`: compare the running container's image ref with the unit's, and refuse when the **repository** differs (`podman ps --format '{{.Image}}' --filter name=^<node>$`), with the message naming `systemctl --user restart {node}.service`; when only the tag differs, print that auto-update will follow. Test in `tests/test_gameserver_deploy.py`: switching a running lobby from `papermc:stable` to `fabric:stable` emits a command that fails naming the restart, and a tag-only change does not.
+- [x] **Step 5: `uv run pytest -q`; expect PASS.**
+- [x] **Step 6: Commit** `feat(fleet): prove every game image on the canary, and say when a node's running image is not the one the unit names`
 
 ### Task 4: Docs and the cutover recipe
 
@@ -92,11 +92,11 @@
 - Modify: `docs/operations.md` (fleet table ~line 26, the day-2 command table ~line 487, the cutover note), `README.md:24`, `AGENTS.md` (the `lobby -> papermc` line), `docs/operations.md` §6 runbook
 - Test: the existing `tests/test_pve_scripts.py` render suite still passes; no new test
 
-- [ ] **Step 1: Rewrite the fleet tables** in `README.md` and `docs/operations.md` for lobby `fabric`, knighted `papermc`, survival `fabric`, neoforge `neoforge`, and add the server-type column value to the operations table.
-- [ ] **Step 2: Add the rig to the command reference** (`python3 scripts/fleet/prove-images.py`, laptop, "stops the canary's own container for its run; refuses if anyone is playing") and the reset line `podman volume rm prove-<image>` on the node.
-- [ ] **Step 3: Write the cutover steps** into `docs/operations.md` where the proxy/lobby cutover lives: redeploy lobby, **`systemctl --user restart lobby.service`**, check fabric loaded, then create 202–204 in the order `15-ensure-data-disks.sh` → deploy → `20-create-nodes.sh` headers give, then run the rig against `stable` before the next promotion.
-- [ ] **Step 4: Update `AGENTS.md`** where it says `WORKLOADS` maps `lobby -> papermc`, and record that per-node plugin sets are now in scope (they amend "No per-node plugin divergence in v1" in `docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md:31`).
-- [ ] **Step 5: Full suite green; commit** `docs(fleet): the new node table, the proof rig, and the lobby cutover`
+- [x] **Step 1: Rewrite the fleet tables** in `README.md` and `docs/operations.md` for lobby `fabric`, knighted `papermc`, survival `fabric`, neoforge `neoforge`, and add the server-type column value to the operations table.
+- [x] **Step 2: Add the rig to the command reference** (`python3 scripts/fleet/prove-images.py`, laptop, "stops the canary's own container for its run; refuses if anyone is playing") and the reset line `podman volume rm prove-<image>` on the node.
+- [x] **Step 3: Write the cutover steps** into `docs/operations.md` where the proxy/lobby cutover lives: redeploy lobby, **`systemctl --user restart lobby.service`**, check fabric loaded, then create 202–204 in the order `15-ensure-data-disks.sh` → deploy → `20-create-nodes.sh` headers give, then run the rig against `stable` before the next promotion.
+- [x] **Step 4: Update `AGENTS.md`** where it says `WORKLOADS` maps `lobby -> papermc`, and record that per-node plugin sets are now in scope (they amend "No per-node plugin divergence in v1" in `docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md:31`).
+- [x] **Step 5: Full suite green; commit** `docs(fleet): the new node table, the proof rig, and the lobby cutover`
 
 ---
 
@@ -117,19 +117,36 @@ base's build args. A server's image reference is its own name.
 - Consumes: nothing outside this repo.
 - Produces: `nodes.ServerType(base: str, memory: str, java_memory: str)`; `nodes.limits_for_type(server_type: str) -> ServerType`; `prove_images.game_images(manifest) -> list[str]` (server names, in manifest order); manifest key `type` on every entry (the workflow reads it).
 
-- [ ] **Step 1:** `nodes.py` — `ServerType.base` (the Dockerfile dir and server family), `limits_for_type()` beside `limits_for()`, and the docstring line that a server's image is named for the server. Update `tests/test_nodes_table.py` (limits compare as `(base, mem, heap)`) and keep `test_every_declared_type_is_built_and_used` asserting every declared base is used by a node — now also checked against the manifest in Task 6's guard.
-- [ ] **Step 2:** `containers/images.json` — rename `papermc`→`knighted` and `fabric`→`lobby`, add `survival` as a copy of `lobby` at `26.3-0.20.1-p1`, add `"type"` to all five entries (`knighted: papermc`, `lobby`/`survival: fabric`, `neoforge: neoforge`, `velocity: velocity`). Keep every plugin pin byte-identical to what it replaced; `knighted` keeps the `-p4` series, `lobby` the `-p3`.
-- [ ] **Step 3:** Extend `tests/test_node_lists_agree.py` with the manifest as a seventh node list: every node has an entry, every entry names a node or is `velocity`, each entry's `type` equals `NODE_TYPES[node]`, and two servers sharing a base declare identical pins (url+sha256+install_as) for every plugin they both declare, plus the same base args. Write it before Step 4's code changes and after Step 2 so it fails on the missing `type` keys first.
-- [ ] **Step 4:** `scripts/resolve_plugins.py` — resolve with the entry's `type` where it used `image["name"]` (`LOADERS` is keyed by base); `--only` keeps naming a server, and its help says so. Run `uv run python scripts/resolve_plugins.py --check`; expect the same verdict as before the change (nothing actionable) and no network needed for `--dry-run` of a single server.
-- [ ] **Step 5:** `scripts/ci_gate.py` — one new rule: an entry whose `type` has no `containers/<type>/Dockerfile` is refused, naming the path. Test in `tests/test_ci_gate.py` both ways (a `type` with no Dockerfile errors; a valid one does not).
-- [ ] **Step 6:** `.github/workflows/containers.yml` — `file: containers/${{ matrix.image.type }}/Dockerfile`, and one comment line saying a server image is its base's Dockerfile with the server's plugin triples.
-- [ ] **Step 7:** `tasks/gameserver.py` — the node's image is the node: drop the manifest-name lookup for the reference, keep `expected-plugins.<node>.txt` and `verify-plugins --image <node>`. Update `tests/test_gameserver_deploy.py` (the expected-list file and `fleet-verify` unit name the node, and the OPanel firewall rule follows the node's own entry: `lobby` opens 3000, `knighted` closes it).
-- [ ] **Step 8:** `scripts/fleet/prove-images.py` — `game_images` returns the manifest entries whose `type` is in `SERVER_TYPES` (no `velocity` literal), and `prove()` takes limits from the entry's type. Update `tests/test_prove_images.py`: the proved set is the four servers, a `type` no server uses is not proved, and the limits assertion follows each server's type.
-- [ ] **Step 9:** `uv run pytest -q` green; `bash tests/test_plugin_seed.sh`, `tests/test_promote.sh`, `tests/test_create_nodes_render.sh` green. Commit `feat(containers): one image per server, each with its own plugins`.
+- [x] **Step 1:** `nodes.py` — `ServerType.base` (the Dockerfile dir and server family), `limits_for_type()` beside `limits_for()`, and the docstring line that a server's image is named for the server. Update `tests/test_nodes_table.py` (limits compare as `(base, mem, heap)`) and keep `test_every_declared_type_is_built_and_used` asserting every declared base is used by a node — now also checked against the manifest in Task 6's guard.
+- [x] **Step 2:** `containers/images.json` — rename `papermc`→`knighted` and `fabric`→`lobby`, add `survival` as a copy of `lobby` at `26.3-0.20.1-p1`, add `"type"` to all five entries (`knighted: papermc`, `lobby`/`survival: fabric`, `neoforge: neoforge`, `velocity: velocity`). Keep every plugin pin byte-identical to what it replaced; `knighted` keeps the `-p4` series, `lobby` the `-p3`.
+- [x] **Step 3:** Extend `tests/test_node_lists_agree.py` with the manifest as a seventh node list: every node has an entry, every entry names a node or is `velocity`, each entry's `type` equals `NODE_TYPES[node]`, and two servers sharing a base declare identical pins (url+sha256+install_as) for every plugin they both declare, plus the same base args. Write it before Step 4's code changes and after Step 2 so it fails on the missing `type` keys first.
+- [x] **Step 4:** `scripts/resolve_plugins.py` — resolve with the entry's `type` where it used `image["name"]` (`LOADERS` is keyed by base); `--only` keeps naming a server, and its help says so. Run `uv run python scripts/resolve_plugins.py --check`; expect the same verdict as before the change (nothing actionable) and no network needed for `--dry-run` of a single server.
+- [x] **Step 5:** `scripts/ci_gate.py` — one new rule: an entry whose `type` has no `containers/<type>/Dockerfile` is refused, naming the path. Test in `tests/test_ci_gate.py` both ways (a `type` with no Dockerfile errors; a valid one does not).
+- [x] **Step 6:** `.github/workflows/containers.yml` — `file: containers/${{ matrix.image.type }}/Dockerfile`, and one comment line saying a server image is its base's Dockerfile with the server's plugin triples.
+- [x] **Step 7:** `tasks/gameserver.py` — the node's image is the node: drop the manifest-name lookup for the reference, keep `expected-plugins.<node>.txt` and `verify-plugins --image <node>`. Update `tests/test_gameserver_deploy.py` (the expected-list file and `fleet-verify` unit name the node, and the OPanel firewall rule follows the node's own entry: `lobby` opens 3000, `knighted` closes it).
+- [x] **Step 8:** `scripts/fleet/prove-images.py` — `game_images` returns the manifest entries whose `type` is in `SERVER_TYPES` (no `velocity` literal), and `prove()` takes limits from the entry's type. Update `tests/test_prove_images.py`: the proved set is the four servers, a `type` no server uses is not proved, and the limits assertion follows each server's type.
+- [x] **Step 9:** `uv run pytest -q` green; `bash tests/test_plugin_seed.sh`, `tests/test_promote.sh`, `tests/test_create_nodes_render.sh` green. Commit `feat(containers): one image per server, each with its own plugins`.
 
 # Task 6: document the per-server build
 
-- [ ] `containers/README.md`: the manifest is per **server**, `type` names the base Dockerfile, two servers of one base are two images sharing layers; the bump bot resolves per server.
-- [ ] `docs/operations.md`: §1 registry line (`pumpkin-fleet/<server>`), §4.2/§4.3 diagrams (`knighted` converges on `stable-next`; promote names a server), §5.1/§5.2 (a plugin bump touches one server's entry; `--only <server>`), §5.5/§5.6 (promote and roll back per server — four digests, four dispatches), §6 rows for `resolve_plugins.py --only <server>` and `verify-plugins.py --image <server>`, §5.13 (the rig proves server images).
-- [ ] `AGENTS.md`: replace the "mechanism is not decided" scope note with the decision and its consequence for `images.json`.
-- [ ] Full suite green; commit `docs(containers): how a per-server image is built, promoted and verified`.
+- [x] `containers/README.md`: the manifest is per **server**, `type` names the base Dockerfile, two servers of one base are two images sharing layers; the bump bot resolves per server.
+- [x] `docs/operations.md`: §1 registry line (`pumpkin-fleet/<server>`), §4.2/§4.3 diagrams (`knighted` converges on `stable-next`; promote names a server), §5.1/§5.2 (a plugin bump touches one server's entry; `--only <server>`), §5.5/§5.6 (promote and roll back per server — four digests, four dispatches), §6 rows for `resolve_plugins.py --only <server>` and `verify-plugins.py --image <server>`, §5.13 (the rig proves server images).
+- [x] `AGENTS.md`: replace the "mechanism is not decided" scope note with the decision and its consequence for `images.json`.
+- [x] Full suite green; commit `docs(containers): how a per-server image is built, promoted and verified`.
+
+## Status (2026-12-01)
+
+Every step above is done and `uv run pytest -q` is green (307 passed) with one known
+exception inherited from the edge work: `tests/test_fleet_scripts.py` still fails
+shellcheck on `35-create-edge.sh` and `40-deploy-edge.sh` (SC1007 etc.), unrelated to
+this plan.
+
+Verified beyond the unit suites: `scripts/resolve_plugins.py --check` against the real
+upstreams, which is the only place `base_of()` meets the network. It resolved `lobby` and
+`survival` independently through the `fabric` base and reported `fabric-api
+0.167.0+26.3 -> 0.168.0+26.3` for both, so a bump PR is pending by design and nothing was
+bumped here.
+
+Not done here, because it is operator work on pve3: the `lobby` papermc -> fabric cutover
+(operations.md §5.3) and seeding `pumpkin-fleet/<server>:stable` for the four new names
+before their first deploy.
