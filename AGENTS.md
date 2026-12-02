@@ -104,3 +104,17 @@ servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.
   `pct exec <id> -- bash -s <<'CT' … CT` and `pct push` for files.
 - `rpm-ostree rebase` no-ops on an unchanged ref; rebase by `@sha256:<digest>` to pick
   up a rebuild of the same tag.
+- **A jar's filename version is a FLOOR — the load range is inside the jar.** OPanel names its
+  assets by the *minimum* game version ("the minecraft version on the jar file indicates the minimum
+  required game version", upstream's own release note), so `opanel-fabric-26.1-build-2.2.12.jar` on a
+  26.3 server is correct, not stale. Ceilings exist only in the manifest, and `neoforge` is where
+  that bites: `opanel-neoforge-1.21.5-build-2.2.12.jar` declares
+  `[[dependencies.opanel]] modId="minecraft" versionRange="[1.21.5,1.21.9)"` in
+  `META-INF/neoforge.mods.toml`, so **NeoForge 26.2 refuses it**. Every neoforge asset upstream has
+  ever published (66 releases, 123 neoforge jars) is capped to one MC minor — that, and not a missing
+  artifact, is why `neoforge` has no panel; `opanel-forge-26.3` is MinecraftForge, not NeoForge.
+  Read the range before adding *or* excluding anything:
+  `unzip -p <jar> META-INF/neoforge.mods.toml` (NeoForge) / `fabric.mod.json` (Fabric, where
+  `"minecraft": ">=26.1"` is open-ended — that is why the fabric jar works here).
+  `scripts/resolve_plugins.py::_mc_floor` compares the filename floor only, so it cannot see a
+  ceiling. Mis-read twice from the filename alone: 2026-11-30 and 2026-12-02.

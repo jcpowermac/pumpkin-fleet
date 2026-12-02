@@ -141,9 +141,12 @@ Notes:
   LuckPerms, all three seeded into `/data/mods` on a fresh volume or replaced when stale; without
   fabric-api the loader refuses to boot: `Mod 'OPanel' requires any version of fabric-api`).
   Two servers have no jar to install, and `containers/images.json` says so in their `excluded`
-  lists so the gap does not read as an oversight: `neoforge` (upstream's newest NeoForge build
-  is for MC 1.21.5, this node is 26.2, and `opanel-forge-26.3` is MinecraftForge, not NeoForge)
-  and `velocity` (upstream publishes no proxy artifact at all).
+  lists so the gap does not read as an oversight: `neoforge` (its manifest, not its filename, is
+  what stops it — every NeoForge OPanel build declares a *closed* MC range, `[1.21.5,1.21.9)` in the
+  newest, and this node is NeoForge 26.2; `opanel-forge-26.3` is MinecraftForge, not NeoForge) and
+  `velocity` (upstream publishes no proxy artifact at all). The filename on these jars is the
+  **minimum** game version, so read `unzip -p <jar> META-INF/neoforge.mods.toml` before deciding
+  (AGENTS.md).
   Both artifacts are built for MC **26.1** and load on the fleet's 26.3 servers; the manifest
   carries them with `"stale": true`, which is the flag that says "newer than upstream's match".
   The panel serves on **3000** (host networking, no mapping) and `tasks/gameserver.py` opens

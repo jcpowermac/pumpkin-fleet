@@ -96,7 +96,7 @@
     "excluded": [
       {
         "name": "OPanel",
-        "_note": "considered 2026-11-30, re-checked against the release assets 2026-12-02 (2.3.0-pre1, 2.2.12, 2.2.11): the newest opanel-neoforge jar anywhere upstream is 1.21.5, and this node is NeoForge 26.2 — 1.21.5 mods do not load on 26.2. opanel-forge-26.3 exists but that is MinecraftForge, not NeoForge."
+        "_note": "excluded 2026-11-30; reason re-read from the jar 2026-12-02, because twice it was argued from the filename and the filename is a *minimum*: the newest neoforge artifact upstream has ever published (123 of them across 66 releases) is opanel-neoforge-1.21.5-build-2.2.12.jar, and what refuses this node is its manifest, not its name — META-INF/neoforge.mods.toml declares modId=\"minecraft\" versionRange=\"[1.21.5,1.21.9)\", a closed range, and this server is NeoForge 26.2. Every other neoforge asset is capped to one MC minor the same way (1.21.1 -> [1.21.1,1.21.3)). Fabric's jar by contrast says \"minecraft\": \">=26.1\" and so loads here. opanel-forge-26.3 is MinecraftForge, not NeoForge. Re-check with: unzip -p <jar> META-INF/neoforge.mods.toml"
       }
     ]
   },

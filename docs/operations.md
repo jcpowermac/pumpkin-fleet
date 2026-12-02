@@ -586,8 +586,8 @@ sed -n "/^\[servers\]/,/^\[/p" /srv/velocity/data/velocity.toml   # the routing 
 ### 5.12 The panel (OPanel)
 
 Every game server upstream builds a jar for carries OPanel (`knighted`, `lobby`, `survival`), so the
-deploy opens **3000/tcp** on those nodes and closes it where there is no panel (`neoforge`; see
-`containers/README.md` for what upstream cannot build). `tasks/gameserver.py` derives that from
+deploy opens **3000/tcp** on those nodes and closes it where there is no panel (`neoforge`, whose OPanel builds declare a closed MC range that stops below this
+node's 26.2 — the filename is only a minimum; see `containers/README.md`). `tasks/gameserver.py` derives that from
 `containers/images.json`, so the port is never a separate decision.
 
     sudo firewall-cmd --list-ports                    # 25565/tcp 3000/tcp on a panelled node

@@ -170,6 +170,68 @@ Which server is the subject?
 
 Only after that spike: write the design, then the plan.
 
+## 11. The §9 spike, run 2026-12-02: SoulFire joins 26.3, one bot at a time
+
+**Step 2 was the go/no-go, and it is a GO.** A SoulFire bot with an offline account joined the
+fleet's **exact pinned Paper build** (`paper-26.3-258.jar`, sha `c5df5fb9…` = `PAPER_SHA256`) and
+stayed in until the harness was killed:
+
+```
+[16:41:03 INFO]: System chat: solo joined the game      # server
+[..] solo joined the game                                 # SoulFire, then ~100 s of uptime
+```
+
+Harness (all of it throwaway, under `~/sfspike`, nothing on the fleet touched):
+
+- Java 25 without sudo: the Adoptium tarball
+  (`api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse`) unpacked to
+  `jdk25/Home/bin/java`. `brew --cask temurin@25` needs a password, so the tarball is the way here.
+- `SoulFireCLI-2.10.10.jar` (679 MB) from **`soulfiremc-com/SoulFire`** releases; the
+  `SoulFireClient` repo only has GUI installers. First launch downloads a ~750 MB runtime into
+  `~/.soulfire` (cached afterwards, and it auto-detects `macos-arm64` / Minecraft 26.3).
+- **`-Xmx2g` is not optional.** At the default heap the run dies in Fabric mod discovery as a
+  misleading `Mod discovery failed!`, which is really
+  `OutOfMemoryError` in classgraph while it scans `managed-mod-2.10.10.jar`'s nested
+  ViaFabricPlus jars.
+- **Do not run it in podman.** SoulFire is the real Minecraft client (LWJGL, Vulkan on llvmpipe,
+  SDL `dummy` window). It reached `Setting user: SoulFire` inside the laptop's **2 GiB** podman
+  machine and the kernel OOM-killed the container (exit 137). On the host it is fine.
+- Server side: `eclipse-temurin:25-jre-noble` (arm64-native — the fleet's images are amd64 and an
+  emulated boot buys nothing for a client test), the pinned jar mounted read-only,
+  `-XX:+UseZGC -XX:+UseCompactObjectHeaders`, port published to the host.
+- The join itself, which is the whole command worth remembering:
+
+  ```
+  jdk25/Home/bin/java -Xmx2g -XX:+UseZGC -Dsf.flags.v2=true -jar SoulFireCLI.jar \
+    --account-file=one.txt --account-type=OFFLINE --bot-address=127.0.0.1:25565 -s
+  ```
+
+  `--account-type OFFLINE` = one username per line, and per upstream it only works on servers that
+  accept offline accounts (§4 still holds: nothing about this reaches the real proxy, which is
+  `online-mode=true`). `-s` starts the session; `--bot-protocol-version` was unnecessary because
+  the bundled client *is* 26.3/777.
+
+**Where it stopped: more than one bot.** 10 accounts produced almost no connection attempts on the
+server and 68 copies of `Connection throttled! Please wait before reconnecting.` in the client log,
+and the server log had **zero** matching kicks (`podman logs sfserver | grep -c throttl` → 0), so
+the throttle is SoulFire's own client-side guard, not a Paper setting. Defaults were already gentle
+(`--bot-concurrent-connects=1`, `--bot-join-delay-min/max` = 1000/3000 ms), and a clean state dir,
+`--bot-concurrent-connects=2`, and a slower 800–1500 ms stagger each changed nothing. Do not go
+hunting in `paper-global.yml`: 26.3 keeps the kick *message* (`messages.kick.connection-throttle`)
+with no such setting left to tune.
+
+**Next lever, and it is the one a real harness wants anyway: `soulfire.v1`.** Every run starts an
+Armeria server — `RPC Server started, listening on <random port>` — exposing `InstanceService` and
+`BotService` over gRPC **and** JSON (`/v1/instances`, `/v1/instances/{id}/bots`,
+`.../bots/{id}/pov:watch`), which is the ramp+observe API §6's method wants. It answers
+`UNAUTHENTICATED: Authorization token is missing`; state lives in `~/.soulfire/soulfire.sqlite` and
+tokens are JWTs signed by `~/.soulfire/secret-key.bin`, so the token comes from the app (or from
+minting one with that key). The plain flags on the CLI drive a *default instance*, which is why
+`--bot-address` plus 10 accounts never became 10 configured bots.
+
+So: capability proven at n=1; the multi-bot path is the API, not more flags. Two §9 steps are still
+unproven: `spark` over RCON against a bot-holding node, and the host-side PSI read while loaded.
+
 ## 10. Re-verify before trusting this doc
 
 The version-support rows (§3) are the parts most likely to rot — mineflayer 26.3 may

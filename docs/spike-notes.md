@@ -882,3 +882,28 @@ emulated on the laptop (§25). Two useful side-effects: Velocity prints `Done (�
 `verify-plugins.py` needed no proxy-specific startup signature; and because `plugin-seed.sh` retires
 names an image stops bundling, the Via jars leave `knighted`'s volume by themselves on its next
 start — a stale copy would otherwise keep loading and put translation back on a backend.
+
+## 31. An `online-mode=false` server writes `white-list=true` into `server.properties` by itself
+
+Symptom: a node nobody configured has `white-list=true`, `whitelist.json` is `[]`, `ops.json` is
+`[]`, so every login dies with `You are not whitelisted on this server!` and it reads like a hand
+edit someone forgot.
+
+Cause: on a first boot with `online-mode=false` and no `white-list` key, the server decides offline
+mode means "lock the doors" and **writes `white-list=true` into `server.properties`**. Verified
+2026-12-02 on a throwaway Paper 26.3-258 container: the file gained the key with no one having set
+it, the SoulFire bot got the whitelist kick, and after writing `white-list=false` explicitly the
+same offline-mode server let the bot in and kept the value across restarts — so an explicit `false`
+is honored and is the fix.
+
+Why it is not a one-node story (measured on pve3 the same day): `lobby` is `online-mode=false` and
+`white-list=true` (forced, and it will come back if that data dir is ever re-seeded while offline);
+`knighted` and `survival` are `online-mode=true` and still carry `white-list=true` — stale from the
+weeks they ran proxied/offline; `neoforge`, never proxied, is `false`. The handoff table already
+tracks "add names or turn the whitelist off" as the let-people-in action (edge-handoff.md open work
+row 3); this is why three of four nodes are in that state rather than one.
+
+Also from that spike, since it will bite the same way again: `grep`-ing for the throttle was a dead
+end — Paper 26.3's `paper-global.yml` carries the *message* `messages.kick.connection-throttle` with
+no such setting left to tune, and a `Connection throttled!` disconnect with **zero** matching lines in
+the server log is the *client* throttling its own reconnects.
