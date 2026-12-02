@@ -1,0 +1,193 @@
+# Fleet node table + a server-type-agnostic canary — design
+
+Date: 2026-12-01. Live state below was measured on pve3 on this date, not assumed.
+Plan: `docs/superpowers/plans/2026-12-01-fleet-node-types.md`.
+
+## Intent
+
+Retable the four game nodes, and stop the canary from proving exactly one server type.
+
+| node | server type |
+|---|---|
+| lobby | fabric |
+| knighted | papermc |
+| survival | fabric |
+| neoforge | neoforge |
+
+Against today (`tasks/gameserver.py` `WORKLOADS`): lobby flips `papermc`→`fabric`,
+`plugins`→`knighted`, `vanilla`→`survival`, neoforge unchanged.
+
+Why the canary changes with it: the canary is a **node** (`CANARY_NODE`), so `stable-next`
+only ever exercises whichever image that one node runs. Every other image type reaches
+`stable` unproven. The fix is a proof step that is agnostic to server type: for each game
+image, start a container, confirm the server really answers, stop it, next type.
+
+## Current state (measured 2026-12-01)
+
+- `qm list`: only **201 lobby** and **205 velocity** exist. 202/203/204 were never created,
+  so the two renames cost nothing on the hypervisor.
+- `pool/mcdata/lobby` is the only world: 268 MB referenced (6.6 MB in `world/`), **0
+  snapshots**. Operator ruled the VM data not worth preserving, so no backup or migration
+  task gates this change.
+- 201 runs `papermc:stable`, `online-mode=false`, behind the proxy; its `plugins/` holds
+  LuckPerms/Via*/`opanel-paper.jar` (93 MB) and `data/` holds 166 MB of paper launcher
+  leftovers. Fabric reads `mods/`, never `plugins/`, so all of that is inert, not removed.
+- Every game VM is created `--memory 4096 --cores 4` (`SPIKE_MEM_MB`), while `WORKLOADS`
+  gives neoforge a **6g** container limit. See *Findings*.
+
+## Goals
+
+- One node table, four names, in the repo's five places that each carry a node list, in
+  agreement, with a test that fails CI when they drift.
+- A repeatable proof that every game image the fleet runs boots and answers on real x86
+  hardware, against a chosen channel tag, and restores the node it ran on.
+- lobby converted to fabric on the live node, with the one operator action that makes the
+  image change take effect written down.
+
+## Non-goals
+
+- Preserving or migrating any world, plugin or permission state. Data is disposable by
+  operator decision (2026-12-01).
+- Per-node plugin sets. `containers/images.json` stays per image, so lobby and survival —
+  both fabric — get the identical mod set. Nothing in this design needs them to differ.
+- Wiring the proof into `scripts/promote.sh`. Promotion is registry-side and offline;
+  making it ssh into a node and run containers would couple a rollback path to fleet
+  uptime. The proof's exit code is the gate, run by hand or by timer, and the runbook says
+  to run it before each promotion.
+- A single node list read by everything (see Approaches B/C).
+
+## Approaches
+
+### 1. Making the rename complete
+
+Six places name the fleet: `WORKLOADS` (image + memory per node), `inventory/hosts.py`,
+the `NODES` arrays in `scripts/fleet/20-create-nodes.sh` and `15-ensure-data-disks.sh`,
+`NODES` in `scripts/fleet/proxy.py`, and `configs/pins.env` (`VMID_*`, `IP_*`,
+`CANARY_NODE`). Nothing today checks they agree.
+
+- **A. Rename all six, add one guard test.** Substitution plus a test asserting the node
+  sets those five sources claim are identical. Small diff, no behaviour change beyond the
+  rename; the duplication stays, the drift stops.
+- **B. One `FLEET_NODES` line in `pins.env`, read by `proxy.py` and both scripts.** Deletes
+  three duplicated lists, and rewrites `20-create-nodes.sh` — the script that destroys VMs,
+  whose ordering rules are documented at length — for a naming change.
+- **C. One node table** (name, vmid, ip, image, memory) with everything derived from it.
+  The right eventual shape, unrelated to this design; it puts an unproven refactor under
+  the fleet's most delicate scripts.
+
+**Picked: A.** The guard test is what actually protects a rename; B and C are refactors
+that would need proving in their own right.
+
+### 2. Where the proof container comes from
+
+`Network=host` means only one server can hold 25565 at a time, so "start, confirm, stop,
+next type" is forced by the network model, not chosen.
+
+- **A. Throwaway container per type**, its own volume, production limits, production port,
+  node's own container stopped for the duration and restored afterwards. Proves the thing
+  that varies per type — right architecture, boot, mods/plugins load, world generates,
+  status ping answers — with the quadlet unit and the world on disk left untouched.
+- **B. Rotate the node's real quadlet unit** through the four images. Proves the whole path
+  including the zvol mount guard and AutoUpdate, but each type writes into the node's data
+  dir (fabric's `mods/` and neoforge's would sit side by side, and neither image's seed list
+  removes the other's jars), and the node leaves its role for the whole run.
+
+**Picked: A.** Proving B's path is a per-node concern (prove it once per node), not a
+per-image one. Re-add B later if a quadlet-level failure ever survives A.
+
+## Design
+
+### The node table
+
+`knighted` and `survival` take the slots their predecessors held — 202/`10.10.10.55` and
+203/`10.10.10.56` — since those VMs do not exist. Pins become `VMID_KNIGHTED`,
+`IP_KNIGHTED`, `VMID_SURVIVAL`, `IP_SURVIVAL`. `CANARY_NODE=knighted` (same slot as the
+old `CANARY_NODE=plugins`). `PROXY_NODES=lobby` and `PROXY_TRY=lobby` are unchanged, and
+`proxy.py`'s `NODES` becomes `("lobby", "knighted", "survival", "neoforge")`.
+
+Container limits follow the image type as today: fabric 3g/2G, papermc 4g/2G,
+neoforge 6g/4G.
+
+### The guard test
+
+`tests/test_node_lists_agree.py`: the node set in `WORKLOADS`, `inventory/hosts.py`,
+`proxy.py`'s `NODES`, and the two scripts' `NODES` arrays are equal; every node has a
+`VMID_*` and an `IP_*` in `pins.env`; `CANARY_NODE` and `PROXY_TRY` each name a node.
+`WORKLOADS` is read with `ast` (importing `tasks/gameserver.py` needs pyinfra host
+context). This is also what catches a half-applied rename in review.
+
+### The proof rig
+
+`scripts/fleet/prove-images.py`, run from the laptop, `run=subprocess.run` injectable for
+its tests in the house style of `proxy.fetch_secret`. Resolves the host from
+`CANARY_NODE` → `IP_<NAME>` in `pins.env`, and the type list from
+`containers/images.json` minus `velocity` — no new list, so a fifth image type is proved
+automatically.
+
+Per type, in `images.json` order, against `--channel` (default `FLEET_CHANNEL_CANARY`):
+
+1. `podman run -d` named `prove-<image>`, image `<registry>/<image>:<channel>`, `--network
+   host -p`-free (host networking), `-v prove-<image>:/data:Z`, `EULA=true`,
+   `JAVA_MEMORY=<from WORKLOADS for that type>`, `--memory <same limit>`,
+   `--stop-timeout 60`. The named volume is reused between runs on purpose: a re-run then
+   proves boot **on an existing world**, which is what an image promotion actually does to
+   a node. To reset: `podman volume rm prove-<image>` on the node.
+2. Poll `python3 /usr/local/lib/fleet/mc-ping.py 127.0.0.1 25565` (already installed on
+   every node, and the same proof `reboot-gate.py` trusts) until it answers, up to 300 s;
+   require readable JSON with a `players` object. If the container leaves `running` first,
+   fail and print the last 40 lines of `podman logs`.
+3. `podman stop -t 60`, then require the container to be `exited` — a clean stop is part of
+   the proof, because a server that cannot shut down on SIGTERM loses world state.
+
+Before any of it: ping 25565; if the node's own server answers **with players online**,
+refuse and exit non-zero. Otherwise `systemctl --user stop <canary>.service`, and restore
+it (`systemctl --user start`) on exit through a trap, including on failure — the rig must
+not leave the canary down. Nothing else on the node is touched: no unit rewrite, no pull
+outside the run, no change to the world or the quadlet.
+
+Exit non-zero if any type failed, with the per-type results printed as one line each
+(image, channel, boot seconds, ping MOTD and player count, stop state) and the failing
+type's log tail above the summary.
+
+### Cutover (operator, after the code lands)
+
+1. `pyinfra inventory/hosts.py --limit lobby tasks/gameserver.py` — writes the lobby unit on
+   `fabric:stable`. **`systemctl --user restart lobby.service` on the node is required**:
+   the deploy's `systemctl --user start` is a deliberate no-op on a running unit, so without
+   the restart lobby keeps serving papermc.
+2. Join and check: fabric loads, `mods/` populated, `plugins/` ignored, no crash-reports.
+3. `20-create-nodes.sh` / `15-ensure-data-disks.sh` then create knighted, survival and
+   neoforge on their slots; each is a normal first deploy, in the order their headers give.
+4. `python3 scripts/fleet/prove-images.py` proves all four `stable` images on the canary
+   before the next promotion cycle starts.
+
+### Docs
+
+`docs/operations.md`: the fleet table, the day-2 line for the rig (and that it stops the
+canary's container), and the lobby restart step. `AGENTS.md`: the node/type table where it
+currently says `lobby -> papermc`. `README.md` node list.
+
+## Findings to decide separately
+
+- **neoforge cannot run as specified on the current node shape.** `WORKLOADS` asks for a
+  6g container inside a 4096 MB VM; the cgroup limit is above the host's RAM, so the kernel
+  OOM-kills java before the limit is reached. No neoforge node exists yet, which is why this
+  has never bitten. Either the node is created bigger (needs a per-node memory pin, since
+  the shape today is one `SPIKE_MEM_MB` for all four) or neoforge's limit drops. **The rig
+  does not hide this**: it runs the type's own limit, so proving neoforge on a 4 GB canary
+  fails honestly rather than green.
+- The lobby world inherits paper's `server.properties` keys; fabric ignores them. Harmless,
+  but a fresh `server.properties` is what a rebuilt node gets, so lobby's settings and a
+  rebuilt node's will differ until someone resets the file.
+
+## Calls made in this design (not operator decisions)
+
+- Reuse 202/.55 and 203/.56 for knighted and survival; keep `PROXY_NODES=lobby`,
+  `PROXY_TRY=lobby`.
+- `CANARY_NODE=knighted`: the canary is a slot and a proof host, not a server type.
+- The rig stops the canary's own container for its run rather than using an offset port, so
+  the proof runs on the production port under the production memory limit; a second server
+  on a 4096 MB VM would fail for memory and read as an image failure.
+- Proof volumes persist between runs; no `--fresh` flag, the reset is documented.
+- One timeout (300 s) for all types, not per-type tuning, until a type proves it needs one.
+- The rig's image list comes from `containers/images.json` minus `velocity`.
