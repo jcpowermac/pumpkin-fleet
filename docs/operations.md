@@ -519,6 +519,9 @@ version you want to admit therefore has to come through the proxy.
 run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10. The
 deploy restarts the container when the unit's `Environment=` lines changed (it has to: `start` is a
 no-op on a running unit — spike-notes §32), so `online-mode` flips on that deploy; confirm with
+
+
+A **proxied backend still enforces its own whitelist**: Velocity has none (no `whitelist` key in `velocity.toml`), so a backend with `white-list=true` and an empty `whitelist.json` kicks every player the proxy authenticates and routes to it (measured, spike-notes §35). Whitelisting is per backend, or you gate at the proxy with a plugin.
 `podman exec <node> printenv VELOCITY_SECRET`, not by grepping the unit file:
 
 ```bash

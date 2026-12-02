@@ -984,3 +984,87 @@ ViaBackwards/ViaRewind/` **directories**. Those are the plugins' data dirs from 
 carry them; a plugin that moves out of an image leaves its state behind. Inert here, but do not read
 those directory names as "the move did not ship".
 
+
+## 35. Velocity authenticates; the *backend* whitelists — and refuses un-forwarded logins (both measured)
+
+Question that looked obvious and was not: "all authentication happens at the proxy, so does a
+backend's whitelist even matter?" Measured end to end, 2026-12-02.
+
+- **Authentication is the proxy's job; the whitelist is not authentication.** `velocity.toml` on the
+  live proxy contains **zero** occurrences of `whitelist` — Velocity has no whitelist at all, which is
+  why third-party "Velocity Whitelist" plugins exist. Admission is decided by whichever server accepts
+  the login, so after the proxy has verified a Mojang profile it hands the player to a backend that
+  applies its *own* `white-list`/`whitelist.json` to the forwarded name.
+- **Measured kick.** Paper 26.3, `online-mode=false`, `white-list=true`, `whitelist.json` = `[]`, no
+  proxy anywhere in the path (a local throwaway), SoulFire with an offline account:
+  `Disconnecting capbot01 (/127.0.0.1:62281): You are not whitelisted on this server!` — and with
+  `white-list=false` on the same server, `capbot01 logged in with entity id 1`. Same binary, same
+  version as `knighted`, so the same check runs after a forwarded login.
+- So a proxied backend with `white-list=true` and an empty `whitelist.json` kicks **every** player the
+  proxy sends it. Three of the four nodes were in exactly that state (see handoff row 3).
+
+**The forwarding gate is real and it fires before the whitelist.** A direct connection carrying no
+Velocity forwarding signature is refused by both software kinds in the fleet:
+
+```
+Fabric + FabricProxy-Lite:  Disconnecting capbot01 (/172.31.30.116:62155): This server requires you to connect with Velocity.
+Paper   + proxies.velocity: Disconnecting capbot01 (/172.31.30.116:61860): This server requires you to connect with Velocity.
+```
+Blanking the mod's `secret` does **not** lift it (FPL still sends the login query and disconnects when
+the client does not answer it), and **parking the mod out of the data dir does not lift it either**: the
+entrypoint's seed converges declared mods back into `/data/mods` on the next boot (`FPL visible inside
+container: 1` after `mv`). A mod declared in `containers/images.json` cannot be removed by hand on a
+node — that is the deploy's job.
+
+## 36. `podman run` of a fleet image on a node, without `--memory`, OOM-killed that node's server
+
+Taking a measurement on `knighted` (202), I ran the fleet's own image as an ad-hoc container with the
+node unit's `Environment=` lines and **no `--memory`**, on a VM with 3.8 GiB of RAM:
+
+```
+kernel: Out of memory: Killed process 24274 (java) ... UID:525287 oom_score_adj:200
+knighted.service: failed (Result: start-limit-hit)  ·  ExecStart=... exited, status=137
+```
+Four kills in five seconds, then systemd stopped retrying: the node was down for ~10 minutes. The
+victim was the *production* JVM, not the probe — a freshly starting container JVM carries
+`oom_score_adj=200`, so the kernel picks it first regardless of how little RSS it has.
+
+Two things to keep, both already written down somewhere and neither obeyed in the moment:
+
+1. `configs/pins.env:111` — "`--memory 6g` inside a 4096 MB VM is not a limit, it is an OOM kill at
+   peak load". `knighted` carries exactly this bug: its unit says `Memory=4g` on a **3.8 GiB** VM
+   (`lobby`/`survival` have `3g`, `neoforge` 6g on a 7.7 GiB VM). The container limit protects nothing
+   when it is above the machine.
+2. Any ad-hoc container on a game node must carry `--memory` *and* `JAVA_MEMORY` (the image's entrypoint
+   otherwise lets the JVM size itself from host RAM), and it must be a container you would accept being
+   OOM-killed. Run measurements on the laptop or on the prove VM instead; with the nodes sitting at
+   0.55–0.64 GiB available with their servers up, there is no slack to borrow.
+
+## 37. SoulFire: the CLI flags I "found rejected" never existed, and its Velocity forwarding bypass is broken
+
+Two claims from an earlier run of this spike were wrong, and the docs repeated them. Corrected against
+SoulFire 2.10.10 (the latest release, 2026-12-01) with `--help` and the official
+`docs/reference/cli-flags`:
+
+- **These are not SoulFire options at all**: `--launch-mode`, `--bot-count`, `--bot-name-prefix`,
+  `--account-name`, `--offline`, `--no-proxy`, `--config-dir`, `--soulfire-home`,
+  `--protocol-override-version`. `--help` matches zero times for each. Nothing "regressed": they were
+  invented, and the error was picocli doing its job.
+- **The real contract** (space or `=` form both work): `--account-file <file> --account-type OFFLINE`
+  (the **bot count is the account count** — there is no count flag), `--bot-address host:port`,
+  `--bot-protocol-version "RELEASE|777"` (default, = Minecraft 26.3), `--bot-concurrent-connects`,
+  `--bot-join-delay-min/max`, `--forwarding-bypass-{enabled,forwarding-mode,secret,player-address}`,
+  and `-s/--start`. There is no per-run home flag: the CLI shares `~/.soulfire`, so accounts and bot
+  state from an earlier spike are still there and will reconnect — read the **server's** log, not the
+  client's, as the authority.
+- **`--forwarding-bypass-*` does not work against Velocity modern forwarding.** With
+  `--forwarding-bypass-forwarding-mode=MODERN` and the correct secret, every attempt threw on the
+  server's login query, 45 times in 90 s, and the backend refused the client:
+  ```
+  java.lang.NullPointerException
+      at java.base/java.util.Objects.requireNonNull(Objects.java:220)
+      at com.soulfiremc.server.plugins.ForwardingBypass.onPacketReceive(ForwardingBypass.java:179)
+  ```
+  identically against Fabric+FPL and against Paper, and with `--forwarding-bypass-player-address` set.
+  So SoulFire can drive a backend **only when that backend does not require forwarding** (verified:
+  it joins a plain offline Paper in seconds). Upstream has no issue for it and no newer release.
