@@ -140,6 +140,14 @@ def test_a_server_that_never_answers_is_a_timeout_and_still_puts_the_node_back()
     assert any("systemctl --user start knighted.service" in c for c in node.calls)
 
 
+def test_the_rig_asks_podman_for_the_containers_state_by_template():
+    """`{{.State}}` is podman's Go template, and inside an f-string every brace has to be doubled
+    again. A miscount asks for a template podman refuses (stderr, empty stdout), and the rig then
+    reports a server that answered as `stopped as ''` — a fleet bug that is not one."""
+    _code, node, _out = main()
+    assert any("--format {{.State}}" in c for c in node.calls), node.calls
+
+
 def test_a_stop_that_leaves_the_container_up_is_a_failure():
     # A server that ignores SIGTERM is losing world state on every auto-update, so a "clean" run
     # that stopped it some other way must not pass.

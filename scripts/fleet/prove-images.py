@@ -144,7 +144,9 @@ def prove(image: str, channel: str, host: str, run, log, limits: nodes.ServerTyp
 
     # A clean stop is part of the proof, not housekeeping: the world is saved on SIGTERM.
     stopped = _run(run, host, f"podman stop -t 60 {name}")
-    state = _run(run, host, f"podman ps -a --filter name=^{name}$ --format {{{{{{.State}}}}}}")
+    # Four braces per side in the f-string, two in the command: podman's template is `{{.State}}`, and
+    # a miscount here yields a state that reads empty and looks like a server that would not stop.
+    state = _run(run, host, f"podman ps -a --filter name=^{name}$ --format {{{{.State}}}}")
     final = state.stdout.strip()
     if stopped.returncode != 0 or final != "exited":
         return False, f"{reference}: answered, then stopped as {final!r} ({stopped.returncode})"
