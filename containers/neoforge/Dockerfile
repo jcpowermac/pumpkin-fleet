@@ -26,7 +26,7 @@ RUN mkdir -p /opt/neoforge \
 # forwarding), fetched in a throwaway stage: a NeoForge node behind the proxy is unreachable
 # without it, so it is as much build input as the loader. CI passes them as one flat list of
 # `url install_as sha256` triples.
-FROM docker.io/library/fedora:42 AS plugins
+FROM docker.io/library/fedora:45 AS plugins
 ARG PLUGIN_TRIPLETS
 # An image carrying this stage declares plugins, so an empty arg means the manifest
 # and the build disagree — fail rather than ship a server with none of them.

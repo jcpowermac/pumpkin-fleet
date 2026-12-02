@@ -8,7 +8,7 @@
 # because neither UBI minimal (the runtime) nor fedora (the plugins stage's base) ships python3.
 # The URL is the same self-verifying one as below, so the stage reads exactly the bytes the
 # runtime stage runs.
-FROM docker.io/library/python:3.13-alpine AS proxyconfig
+FROM docker.io/library/python:3.15-alpine AS proxyconfig
 ARG VELOCITY_VERSION
 ARG VELOCITY_SHA256
 ADD --checksum=sha256:${VELOCITY_SHA256} \
@@ -22,7 +22,7 @@ RUN python3 -c "import zipfile; open('/tmp/default-velocity.toml','wb').write(zi
 # The plugins declared in containers/images.json (the Via* suite: version translation lives at the
 # front door, once for the whole fleet), fetched in a throwaway stage so the runtime stage stays a
 # plain copy. Same stage as the game images, so the same rules apply — see papermc/Dockerfile.
-FROM docker.io/library/fedora:42 AS plugins
+FROM docker.io/library/fedora:45 AS plugins
 ARG PLUGIN_TRIPLETS
 # An image carrying this stage declares plugins, so an empty arg means the manifest
 # and the build disagree — fail rather than ship a proxy with none of them.

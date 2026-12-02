@@ -211,6 +211,82 @@ Harness (all of it throwaway, under `~/sfspike`, nothing on the fleet touched):
   `online-mode=true`). `-s` starts the session; `--bot-protocol-version` was unnecessary because
   the bundled client *is* 26.3/777.
 
+**Then it stopped at 10 — and the wall was connect *rate*, not bot count.** SoulFire had in fact
+built and started all ten bots (`instance_audit_logs` → `BOT_DESIRED_STATE_CHANGE {"count":10,
+"botIds":[…10…]}`), so accounts were never the limit; the first attempts all came back
+`Connection throttled! Please wait before reconnecting.` at SoulFire's defaults
+(`--bot-concurrent-connects=1`, `--bot-join-delay-min/max` = 1000/3000 ms).
+
+Widening the stagger is what fixed it. All ten are in, ~8 s apart, with **no** throttle messages:
+
+```
+java -Xmx2g -XX:+UseZGC -Dsf.flags.v2=true -jar SoulFireCLI.jar \
+  --account-file=accounts.txt --account-type=OFFLINE --bot-address=127.0.0.1:25565 \
+  --bot-concurrent-connects=1 --bot-join-delay-min=7000 --bot-join-delay-max=9000 -s
+# server: 10 × "System chat: fleetbotNN joined the game"
+```
+
+**Correction to what this doc said first:** I read "the server logged zero throttle lines" as
+evidence the client was throttling itself. Wrong — with the wider stagger the server accepts
+everything and the message simply never appears, so it is a per-source-address **connection rate
+limit below the application** (server or `gvproxy`), silent in the server log. Its owner is still
+unidentified, and there is nothing to tune on the server side either: Paper 26.3 keeps the
+`messages.kick.connection-throttle` *string* with no setting behind it. What matters is the rule —
+**from one source address, connect at most one bot per ~8 s**; SoulFire's default 1–3 s spacing
+buys nothing but throttle messages. For §6's staged ramp that is fine (34 bots ≈ 4–5 minutes of
+joining), and a faster ramp means source diversity via SoulFire's `--proxy-file` rather than
+tighter loops.
+
+Still the right lever for a scripted harness: every run starts an Armeria server — `RPC Server
+started, listening on <random port>` — with `soulfire.v1.InstanceService` and `BotService` over
+gRPC **and** JSON (`/v1/instances/{id}/bots`, `…/bots/{id}/pov:watch`), which is exactly the
+drive-and-observe surface §6's method wants; it answers `UNAUTHENTICATED: Authorization token is
+missing`, state lives in `~/.soulfire/soulfire.sqlite` (`instances`, `instance_desired_bots`,
+`instance_audit_logs`) and tokens are JWTs signed by `~/.soulfire/secret-key.bin`.
+
+Two §9 steps are still unproven: `spark` over RCON against a bot-holding node, and the host-side
+PSI read while loaded.
+## 11. The §9 spike, run 2026-12-02: SoulFire joins 26.3, one bot at a time
+
+**Step 2 was the go/no-go, and it is a GO.** A SoulFire bot with an offline account joined the
+fleet's **exact pinned Paper build** (`paper-26.3-258.jar`, sha `c5df5fb9…` = `PAPER_SHA256`) and
+stayed in until the harness was killed:
+
+```
+[16:41:03 INFO]: System chat: solo joined the game      # server
+[..] solo joined the game                                 # SoulFire, then ~100 s of uptime
+```
+
+Harness (all of it throwaway, under `~/sfspike`, nothing on the fleet touched):
+
+- Java 25 without sudo: the Adoptium tarball
+  (`api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse`) unpacked to
+  `jdk25/Home/bin/java`. `brew --cask temurin@25` needs a password, so the tarball is the way here.
+- `SoulFireCLI-2.10.10.jar` (679 MB) from **`soulfiremc-com/SoulFire`** releases; the
+  `SoulFireClient` repo only has GUI installers. First launch downloads a ~750 MB runtime into
+  `~/.soulfire` (cached afterwards, and it auto-detects `macos-arm64` / Minecraft 26.3).
+- **`-Xmx2g` is not optional.** At the default heap the run dies in Fabric mod discovery as a
+  misleading `Mod discovery failed!`, which is really
+  `OutOfMemoryError` in classgraph while it scans `managed-mod-2.10.10.jar`'s nested
+  ViaFabricPlus jars.
+- **Do not run it in podman.** SoulFire is the real Minecraft client (LWJGL, Vulkan on llvmpipe,
+  SDL `dummy` window). It reached `Setting user: SoulFire` inside the laptop's **2 GiB** podman
+  machine and the kernel OOM-killed the container (exit 137). On the host it is fine.
+- Server side: `eclipse-temurin:25-jre-noble` (arm64-native — the fleet's images are amd64 and an
+  emulated boot buys nothing for a client test), the pinned jar mounted read-only,
+  `-XX:+UseZGC -XX:+UseCompactObjectHeaders`, port published to the host.
+- The join itself, which is the whole command worth remembering:
+
+  ```
+  jdk25/Home/bin/java -Xmx2g -XX:+UseZGC -Dsf.flags.v2=true -jar SoulFireCLI.jar \
+    --account-file=one.txt --account-type=OFFLINE --bot-address=127.0.0.1:25565 -s
+  ```
+
+  `--account-type OFFLINE` = one username per line, and per upstream it only works on servers that
+  accept offline accounts (§4 still holds: nothing about this reaches the real proxy, which is
+  `online-mode=true`). `-s` starts the session; `--bot-protocol-version` was unnecessary because
+  the bundled client *is* 26.3/777.
+
 **Where it stopped: more than one bot.** 10 accounts produced almost no connection attempts on the
 server and 68 copies of `Connection throttled! Please wait before reconnecting.` in the client log,
 and the server log had **zero** matching kicks (`podman logs sfserver | grep -c throttl` → 0), so

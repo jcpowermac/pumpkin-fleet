@@ -31,7 +31,7 @@ RUN mkdir -p /opt/fabric \
 # CI passes them as one flat list of `url install_as sha256` triples. OPanel is a
 # plain mod here and hard-depends on Fabric API — without it the loader refuses to
 # start with "Mod 'OPanel' requires any version of fabric-api".
-FROM docker.io/library/fedora:42 AS plugins
+FROM docker.io/library/fedora:45 AS plugins
 ARG PLUGIN_TRIPLETS
 # An image carrying this stage declares plugins, so an empty arg means the manifest
 # and the build disagree — fail rather than ship a server with none of them.

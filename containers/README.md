@@ -128,6 +128,15 @@ podman run -d --name knighted-manual --init \
 
 Notes:
 
+- **Bases are pinned to the newest *released* upstream, and `tests/test_container_bases.py` fails
+  otherwise.** Currently `fedora:45` (the `plugins` stage), `python:3.15-alpine`, and
+  `eclipse-temurin:25-{jdk,jre}-ubi10-minimal` (Java 25 = current LTS; 26/27 are ~6-month feature
+  releases). These stages download from four CDNs and ship jars, so an old distro layer is an
+  unpatched CVE surface on every image we publish — `fedora:42` sat here for months after it went
+  end of life. Before changing a `FROM`, run `uv run python scripts/check-base-images.py`; it asks
+  each project what actually released, because a registry tag is not that answer (Docker Hub serves
+  branched Fedora composes — `fedora:46` resolves although 46 is unreleased). Bump the `FROM` and
+  `PINNED` in that test in the same commit, then prove with `scripts/fleet/45-prove-release.sh`.
 - `--network host` is not optional: a rootless published port does not work on these nodes
   (spike-notes §16), so the server binds its own port on the host.
 - `--init` is what reaps the server's child processes: the images have no `tini` (UBI has

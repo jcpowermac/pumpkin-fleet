@@ -65,6 +65,29 @@ to `survival` never reaches `lobby`, channels move per server (`-f image=<server
 `expected-plugins.<node>.txt` is per node, and `--only <server>` bumps one server. The two fabric
 servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.py` refuses any drift.
 
+## Versions are a security surface: newest *released*, and checked, not recalled
+
+- **Never pin an old base image.** `fedora:42` sat in all four `containers/*/Dockerfile` while
+  Fedora 45 was current — 42 is long past EOL, so every CVE upstream fixed in the last year never
+  reached the images we ship. Fedora releases every ~6 months and supports only the newest two, so
+  anything older than newest-1 is unpatched by definition. Java rides the current LTS (25; the GA
+  feature releases 26/27 are ~6-month branches), Python tracks the current release (3.15).
+- `uv run python scripts/check-base-images.py` prints pinned vs newest-released for every `FROM`,
+  and exits 1 when something can move. Run it when touching a Dockerfile, when a CVE lands, and
+  when picking this repo up after a gap. It is **not** in CI on purpose: a red `tests` job silently
+  un-publishes the images of the push that follows it (spike-notes §29), and a network check must
+  never get that power. Bump the `FROM` and `tests/test_container_bases.py::PINNED` in one commit,
+  then prove with `scripts/fleet/45-prove-release.sh`.
+- **A registry tag is not proof that a version shipped.** Docker Hub serves branched Fedora
+  composes, so `fedora:46` answered on the registry while 46 was still unreleased. The answer came
+  from Fedora itself: `docs.fedoraproject.org/en-US/releases/f45` answers 200 and `f46` answers 404,
+  and `pub/fedora/linux/releases/45/` holds a full GA tree. Ask the project (Bodhi, python.org,
+  Adoptium, upstream release notes and their manifests) before stating what is current.
+- **When uncertain, search or measure — never assert from memory or from a filename.** Every
+  expensive mistake in this repo came from confident recall instead of a lookup: a plugin
+  version range read off a jar name (gotcha below, twice), a registry tag list read as a release
+  calendar (this section), and a version-support table that had rotted (capacity-test-research §3).
+
 ## Gotchas that have already cost time
 
 - **A server-type change needs a restart, and the deploy refuses without one.** `systemctl --user

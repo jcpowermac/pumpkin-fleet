@@ -653,6 +653,7 @@ Run it before promoting, and after any change to `containers/images.json` that t
 | Command | Where it runs | What it does |
 |---|---|---|
 | `scripts/resolve_plugins.py [--check \| --dry-run \| --bump] [--only <server>]` | laptop | resolves plugin artifacts from hangar/modrinth/github, computes sha256, rewrites that server's entry in the manifest |
+| `scripts/check-base-images.py [-q]` | laptop | pinned vs newest **released** base image for every `FROM` in `containers/`; exit 1 if any can move. Ask it when touching a Dockerfile or when a CVE lands — and never read a registry tag as a release (containers/README.md, AGENTS.md) |
 | `scripts/ci_gate.py --base <json> --head <json> [--matrix] [--force-image <name>]` | laptop/CI | refuses unsafe publishes, prints the build matrix |
 | `scripts/promote.sh` (env `PREFIX IMAGE DIGEST [TARGET_TAG]`) | laptop/CI | moves a channel tag to a digest ghcr already serves |
 | `scripts/render_quadlet.py` | laptop | generates the quadlet, mount, verify and reboot units |

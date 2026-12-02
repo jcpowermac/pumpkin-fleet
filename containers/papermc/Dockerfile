@@ -6,7 +6,7 @@
 # The plugins declared in containers/images.json, fetched in a throwaway stage so the
 # runtime stage stays a plain copy and its layer cache is not tied to the CDN.
 # CI passes them as one flat list of `url install_as sha256` triples.
-FROM docker.io/library/fedora:42 AS plugins
+FROM docker.io/library/fedora:45 AS plugins
 ARG PLUGIN_TRIPLETS
 # An image carrying this stage declares plugins, so an empty arg means the manifest
 # and the build disagree — fail rather than ship a server with none of them.
