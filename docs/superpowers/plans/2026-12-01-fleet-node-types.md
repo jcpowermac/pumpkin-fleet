@@ -150,3 +150,32 @@ bumped here.
 Not done here, because it is operator work on pve3: the `lobby` papermc -> fabric cutover
 (operations.md §5.3) and seeding `pumpkin-fleet/<server>:stable` for the four new names
 before their first deploy.
+
+## Live rollout record, 2026-12-02 (Tasks 5–6 executed on pve3)
+
+`202 knighted`, `203 survival`, `204 neoforge` created at their node-table shapes (`204` at 8192 MB
+after the `MEM_MB_NEOFORGE` fix); each first deploy formatted a blank `pool/mcdata/<node>`; all four
+game nodes end `active`, `fleet-verify` `ok`, answering a status ping, 0 players.
+
+Sequence that actually ran, in order:
+
+1. `20-create-nodes.sh --only knighted --only survival --only neoforge`, then poll ssh.
+2. `gh workflow run containers.yml -f image=<lobby|knighted|survival>` — force-builds, because the
+   matrix for the split's own push was empty: its `tests` job was red on shellcheck (spike-notes §29).
+3. One promote dispatch per server to seed `stable` on the new names (a digest retag, no build).
+   `neoforge` needed a rebuild first: its manifest pin had moved (26.2.0.95 → 26.3.0.115 upstream) and
+   the pinned version tag had never been published.
+4. `tasks/gameserver.py` per node. `--limit survival,neoforge` is not a selector in pyinfra 3.11
+   (nor is `--group`); one host per run.
+5. `prove-images.py --channel stable --node neoforge` → 4/4. Run it on `204` rather than the canary:
+   `neoforge`'s proof wants 6 g of container inside the VM, and only that VM has the room.
+6. `lobby`'s cutover: restart into the new image → crash loop on the Paper world (spike-notes §27) →
+   `systemctl --user stop`, `sudo mv world world.paper-pre-fabric` (`sudo`, uid 525287) → start →
+   redeploy → `ok`.
+7. Proxy: the unit carried the new names, the running proxy did not (spike-notes §28); `tasks/proxy.py`
+   now refuses that state, and the live restart converged `velocity.toml`.
+
+Left undone deliberately: no plugin bump PR (the resolver still reports `fabric-api 0.167.0+26.3 →
+0.168.0+26.3` for both Fabric servers, and `opanel` has no 26.3 build for Paper or Fabric upstream, so
+those pins will read as stale until it does); no NAT, no whitelist, no world backups — the edge list in
+`docs/edge-handoff.md` is unchanged and still says nothing is reachable from outside.

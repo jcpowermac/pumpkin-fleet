@@ -760,3 +760,62 @@ Two related facts, because they read as failures too:
   are `x86_64`. This laptop is arm64, so `podman build` here produces an image the fleet would
   never run, and `podman build --platform linux/amd64` boots a Minecraft server under emulation at
   a pace that tempts you into skipping the check.
+
+## 27. A Fabric server does not refuse a Paper world politely, it crash-loops
+
+Symptom, from `lobby`'s papermc → fabric cutover (2026-12-02): the deploy's port wait fails, the
+container is `active` and restarting, and the log says
+
+```
+[main/WARN]: Failed to load datapacks, can't proceed with server load. You can either fix your
+               datapacks or reset to vanilla with --safeMode
+java.util.concurrent.ExecutionException: java.lang.IllegalStateException: Overworld settings missing
+```
+
+above `Unable to read or access the world gen settings file! ... ./world/data/minecraft/world_gen_settings.dat`.
+
+Operations.md §5.3 said the old type's leftovers are *inert*. That is true of `plugins/` and
+`spigot.yml`, which Fabric never opens. It is false of `world/`: the new server reads it, decides the
+world is corrupt in a way it cannot recover, and dies before binding the port — so the failure looks
+like "the image is slow to boot", not like a world problem.
+
+Fix: stop the unit, move `world`, `world_nether` and `world_the_end` aside, start again, and the new
+server generates its own worlds. Nothing here deletes anything; the directories sit there as
+`world.paper-pre-fabric` until someone decides.
+
+**The rename needs `sudo`, and that surprises everyone:** the data dir and everything in it are owned
+by the *container's* uid 1000 as the host sees it — a subuid (`525287` on this node), not `core`. So
+`ls` shows a directory that looks like it belongs to the user you are logged in as and every write
+inside it is `Permission denied`. Same reason `25-migrate-data.sh` runs as root.
+
+## 28. A quadlet `Environment=` change does not reach a running container — for the proxy it also changes nothing a player can see
+
+The node rename left `velocity.toml` on the proxy listing `plugins` and `vanilla` for a day and a
+half. Nothing was wrong with the deploy: `tasks/proxy.py` writes the whole topology as
+`Environment=PROXY_SERVERS=…` in the unit, and Velocity converges `[servers]`/`try` from those
+**once, when it starts**. `systemctl --user start` is a no-op on a running unit (the same rule that
+keeps a redeploy from bouncing a game server), so the unit was right, the config was stale, and both
+the ping and `systemctl is-active` were green.
+
+`tasks/proxy.py` now refuses when the unit is newer than the container's start time and names
+`systemctl --user restart velocity.service`. A game node has the equivalent guard on the *image*
+(§5.3); the proxy needed one on the *unit*, because its configuration lives in a file the software
+owns and rewrites on shutdown, so no diff of the repo shows the drift.
+
+## 29. A red `tests` job silently un-publishes the images from the push that followed it
+
+`build` needs `tests`, and the matrix is *only the images whose entry changed* against the previous
+commit. So a push that fails shellcheck builds nothing, and the next green push diffs against that
+push — `images.json` unchanged, empty matrix, `build` skipped legitimately. The images from the
+red run are never built by anything afterwards, and the registry looks merely "not yet updated".
+
+Two levers, both in containers/README.md step 5: fix the red (`uv run shellcheck …`, note shellcheck
+ships in the venv as `.venv/bin/shellcheck` via `uv run`), then dispatch
+`gh workflow run containers.yml -f image=<server>` to force that server through the matrix. And a
+newly named image has no `stable` at all until it is seeded: dispatch
+`-f image=<server> -f digest=<digest of its version tag>`, which is a retag and costs no build.
+
+`shellcheck` also refuses the repo's own `REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)`
+idiom with SC1007 — it reads the empty assignment prefix as `VAR= cmd`. Only `scripts/fleet/*.sh` are
+linted, which is why the same line in `tests/*.sh` is quiet; the two edge scripts carry a
+`# shellcheck disable=SC1007` with the reason rather than a change to the idiom.

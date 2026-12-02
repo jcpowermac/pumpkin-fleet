@@ -152,6 +152,26 @@ server.shell(
         f"journalctl --user -u {node}.service -n 20 --no-pager || true; exit 1"
     ),
 )
+# Velocity converges `velocity.toml` from the unit's `Environment=` lines *when it starts*, so a
+# deploy that rewrote the unit — a renamed backend, a new `try` order — leaves a running proxy
+# serving the old topology: green, answering on 24587, and routing to backend names that no longer
+# exist. Measured on 205 after the node rename: the unit said `knighted`/`survival`, the running
+# config still said `plugins`/`vanilla`. `start` is a no-op on a running unit by design (this is what
+# stops a redeploy dropping every player), so name the restart rather than implying the change landed.
+server.shell(
+    name=f"The running {node} was started from the unit this deploy wrote",
+    commands=(
+        f"started=$(podman inspect --format '{{{{.State.StartedTime}}}}' {node} 2>/dev/null || true); "
+        f'[ -n "$started" ] || exit 0; '
+        f'started=$(date -d "$started" +%s 2>/dev/null || echo 0); '
+        f"unit=$(stat -c %Y {unit} 2>/dev/null || echo 0); "
+        f'[ "$unit" -le $((started + 5)) ] && exit 0; '
+        f'echo "the unit was written after {node} started, so the proxy is still serving the topology '
+        f'in its own velocity.toml; this deploy does not restart a live proxy — check who is online, '
+        f'then run: systemctl --user restart {node}.service"; exit 1'
+    ),
+)
+
 # The timer ships at both system and user level; the user one is what matches rootless quadlets.
 server.shell(
     name="Enable podman-auto-update.timer (user unit)",

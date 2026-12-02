@@ -22,9 +22,9 @@ and plans this repo implements.
 | VMID | Name | IP | Workload | Server type | Image channel |
 |---|---|---|---|---|---|
 | 201 | `lobby` | 10.10.10.54 | Fabric + OPanel, 3 g / 2 G — the server a player lands on (`PROXY_TRY`) | `fabric` | `stable` |
-| 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
+| 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` (`stable` seeded too) |
 | 203 | `survival` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
-| 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G | `neoforge` | `stable` |
+| 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G heap, **8 GB VM** (`MEM_MB_NEOFORGE`) | `neoforge` | `stable` |
 | 205 | `velocity` | 10.10.10.52 | proxy, 2 g container / 1 G heap — `scripts/fleet/30-create-proxy.sh` creates it, `tasks/proxy.py` deploys it, **no data zvol** | `velocity` | `stable` |
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
@@ -304,7 +304,7 @@ opened or a resolution problem). A PR you merge is a bump you reviewed.
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit knighted tasks/gameserver.py   # one node
-uv run pyinfra inventory/hosts.py --group game_nodes tasks/gameserver.py # all four
+uv run pyinfra inventory/hosts.py --limit game_nodes tasks/gameserver.py  # all four (--group is not a pyinfra 3 flag)
 uv run pyinfra inventory/hosts.py tasks/ping.py                          # connectivity gate
 ```
 
@@ -333,17 +333,37 @@ uv run pyinfra inventory/hosts.py --limit lobby tasks/gameserver.py        # now
 python3 scripts/mc-ping.py 10.10.10.54 25565                               # and answers
 ```
 
-A server type change reuses the node's data dir, and the old type's leftovers are inert rather than
-removed: a Paper node turned Fabric keeps its `plugins/` (93 MB of jars Fabric never loads) and its
-`spigot.yml` until someone wipes the volume. Permissions and panel state that live under
-`plugins/` (`LuckPerms`, OPanel's paper jar) do **not** carry over — Fabric reads `mods/` and
-`config/`, so expect to re-add operators. Nothing here is a reason to keep a world you do not want:
-the data dir is one `podman volume`/`zfs destroy` away from clean.
+A server type change reuses the node's data dir, and most of the old type's leftovers are inert
+rather than removed: a Paper node turned Fabric keeps its `plugins/` (93 MB of jars Fabric never
+loads) and its `spigot.yml`. Permissions and panel state that live under `plugins/` (`LuckPerms`,
+OPanel's paper jar) do **not** carry over — Fabric reads `mods/` and `config/`, so expect to re-add
+operators.
+
+**One leftover is not inert: the world.** Measured on `lobby`, 2026-12-02 — the Fabric server took the
+Paper world and died at startup in a crash loop that never opened the port, so the deploy failed on
+the port wait:
+
+```
+Failed to load datapacks, can't proceed with server load
+java.util.concurrent.ExecutionException: java.lang.IllegalStateException: Overworld settings missing
+```
+
+Move the worlds aside before starting the new type — `world`, `world_nether`, `world_the_end` — and
+the new server generates its own. It needs `sudo`: the data dir is owned by the *container's* uid as
+the host sees it (a subuid such as `525287`), so `core` cannot rename anything inside it.
+
+```bash
+ssh core@<node-ip> 'systemctl --user stop <node>.service; cd /var/srv/<node>/data \
+  && for d in world world_nether world_the_end; do [ -d "$d" ] && sudo mv "$d" "$d.<old>-pre-<new>"; done'
+```
+
+Nothing in this repo deletes a world: the directories set aside are yours to wipe (or the whole zvol,
+`zfs destroy pool/mcdata/<node>`) once you are sure.
 
 ### 5.4 Verify a node
 
 ```bash
-uv run pyinfra inventory/hosts.py --group game_nodes tasks/verify.py
+uv run pyinfra inventory/hosts.py --limit game_nodes tasks/verify.py
 ```
 
 Fails the run if any node's verdict is not `ok`, or if the node's expected-jar file no longer
@@ -387,9 +407,9 @@ human decision, not something CI does on its own. A base is shared, so fix `fabr
 
 ### 5.7 Give a node its world disk (once per node)
 
-Follow §4.5 exactly, in that order. Fleet state measured 2026-12-01: `201`'s world is on its zvol
-(`/var/srv/lobby/data` is a mountpoint), and `202`-`204` do not exist yet, so their first deploy
-starts with nothing to migrate.
+Follow §4.5 exactly, in that order. Fleet state measured 2026-12-02: all four game nodes exist and
+their worlds are on their zvols (`/var/srv/<node>/data` is a mountpoint on each); `202`-`204` were
+created on 2026-12-02, so their first deploy formatted a blank zvol rather than migrating anything.
 
 ### 5.8 Migrate an existing world
 
@@ -437,6 +457,14 @@ uv run pyinfra inventory/hosts.py --limit knighted tasks/gameserver.py
 python3 scripts/mc-ping.py 10.10.10.52 24587      # through the proxy
 ssh core@10.10.10.55 'grep -E "^online-mode=" /srv/knighted/data/server.properties'
 ```
+
+**Change the topology** (rename a node, add one, change `PROXY_TRY`) and the proxy needs a
+*restart*: Velocity converges `[servers]`/`try` into its own `velocity.toml` once, when it starts, so
+a deploy that rewrites the unit leaves the running proxy serving the old names — green, answering on
+24587, and routing to backends that no longer exist. Measured on 205 after the node rename: the unit
+said `knighted`/`survival`, the config still said `plugins`/`vanilla`. The deploy now catches it and
+refuses, naming `systemctl --user restart velocity.service` (a proxy restart drops every connected
+player, so it stays the operator's call).
 
 A listed node **refuses to deploy** when the proxy's secret cannot be read (`tasks/gameserver.py`
 says so and starts nothing). That is deliberate; fix the proxy, not the refusal. The secret
@@ -674,6 +702,8 @@ listeners instead of twenty-two, and every certificate renews without you.
 | Destroying VM 205, ever | `30-create-proxy.sh` | `velocity.toml` and the fleet's forwarding secret live on its own OS disk; losing them means rotating the secret and redeploying every proxied node |
 | Rebooting when the server answered | `reboot-gate.py` | an answered node is a working node; silence decides |
 | Deploying a node whose running container is a different **server type** | `tasks/gameserver.py` | a deploy never bounces a live server; the restart is the operator's, so the deploy says so and names the command |
+| Deploying a proxy whose running container predates the unit it was just given | `tasks/proxy.py` | the topology is read once, at start, and a proxy restart drops every connected player |
+| A `--memory` limit at or above its VM's RAM, or a JVM heap with under a GB of VM headroom | `tests/test_node_lists_agree.py` | the guest OOM killer is not a container limit |
 | Proving images while the canary hosts players | `prove-images.py` | the run stops that node's server; §5.13 |
 | A manifest entry whose `type` is not a game type in `nodes.py` | `prove-images.py` skips it; `tests/test_node_lists_agree.py` refuses it | the rig proves every server, and a server nobody proves is a fleet bug |
 | A manifest entry whose `type` has no `containers/<type>/Dockerfile` | `ci_gate.py` | the build would fail on a path nothing can build from, in a runner log instead of here |

@@ -9,7 +9,7 @@ LXCs. Access: `ssh root@172.31.12.99` (key-based); `pct exec <vmid>` for LXCs,
 ## Read first
 
 - `docs/operations.md` — **the operator guide**: fleet table, infrastructure and state diagrams
-- `docs/edge-handoff.md` — **live state and open work, 2026-11-30**: the edge (LXC 106) as built, the
+- `docs/edge-handoff.md` — **live state and open work** (fleet-state section dated 2026-12-02 supersedes the 2026-11-30 numbers): the edge (LXC 106) as built, the
   MFA-gate override, what is and isn't reachable from the internet, and the ordered list for letting
   players in (including that the worlds have no backups). Start here before touching the edge.
   (Mermaid), day-2 runbooks, command reference, what the tooling refuses to do. Start here for
@@ -93,6 +93,12 @@ servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.
   `authentication_flow` (see spike-notes §15).
 - authentik API calls need `Accept: application/json` or you get DRF's HTML page;
   flow endpoints live under `/api/v3/flows/instances/`.
+- **A red `tests` job silently un-publishes the images of the push after it**: the matrix covers only
+  entries that changed against the previous commit, so a green push following a red one builds nothing.
+  Fix, then force: `gh workflow run containers.yml -f image=<server>` (spike-notes §29).
+- **A Fabric server does not politely refuse a Paper world** — it crash-loops before binding the port
+  (`Overworld settings missing`), which looks like a slow boot. Move `world*` aside first, and it needs
+  `sudo`: that data belongs to a subuid, not to `core` (spike-notes §27, operations.md §5.3).
 - Nested `ssh … 'pct exec …'` quoting mangles — use
   `pct exec <id> -- bash -s <<'CT' … CT` and `pct push` for files.
 - `rpm-ostree rebase` no-ops on an unchanged ref; rebase by `@sha256:<digest>` to pick

@@ -6,6 +6,24 @@ implementation* — read it before the design's prose, it supersedes it in three
 Plan: `docs/superpowers/plans/2026-11-30-edge-day-one.md`. Runbook: `docs/operations.md` §6.1.
 Commits: `b59ec11` `1a9e1e4` `20b702b` `442fc3a`.
 
+## Fleet state, 2026-12-02 (supersedes the 2026-11-30 numbers below where they disagree)
+
+The node/server-type retable landed (`fd0b3c0`…`97e40ad`): one image per server, and the four game
+nodes now exist and are deployed.
+
+| | |
+|---|---|
+| Game nodes | `201 lobby` **Fabric** (cut over from Paper), `202 knighted` Paper (**canary**, `stable-next`), `203 survival` Fabric, `204 neoforge` NeoForge 26.2 — all `active`, all `fleet-verify` `ok`, all answering a status ping with 0 players |
+| Images | `pumpkin-fleet/{lobby,knighted,survival,neoforge,velocity}`, all with `stable` seeded (`knighted` also `stable-next`); proven on real hardware by `scripts/fleet/prove-images.py --channel stable --node neoforge` → **4/4 answered, stopped clean** |
+| VMs | `202`/`203` created 2026-12-02 at 4 GB, `204` at **8 GB** (`MEM_MB_NEOFORGE`, because its container limit is 6 g). World zvols `pool/mcdata/{lobby,knighted,survival,neoforge}`, attached as `scsi1`, formatted blank on first deploy — **still 0 snapshots, 0 backup jobs** |
+| Proxy | `velocity.toml` now lists `lobby knighted survival neoforge` (it had served `plugins`/`vanilla` since the rename until restarted — spike-notes §28). `online-mode=true`, `player-info-forwarding-mode="modern"`, and `lobby` has `online-mode=false` with the secret in `config/FabricProxy-Lite.toml` — the identity path is intact |
+| lobby's old Paper world | set aside, not deleted: `/var/srv/lobby/data/world.paper-pre-fabric` (Fabric would not load it — spike-notes §27) |
+| Re-verify | `uv run pyinfra inventory/hosts.py --limit game_nodes tasks/verify.py -y`, then `python3 scripts/mc-ping.py 10.10.10.5{4,5,6,7} 25565`, then `… 10.10.10.52 24587` |
+
+Unchanged by any of this: nothing is reachable from the internet (no NAT for 25565/24587), and **no
+world is backed up anywhere** — so the "open work" list below is still the list, with four zvols in
+item 2 instead of one.
+
 ## What exists and is running
 
 | | |

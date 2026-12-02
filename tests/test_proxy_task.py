@@ -13,9 +13,13 @@ what comes out. What is load-bearing here:
   would skip forever) and the task must do no device or mount work at all.
 - the listen port is opened in the node's firewall, because a proxy only reachable from its
   own loopback is not a proxy.
+- the deploy refuses a proxy still serving the topology in its own `velocity.toml`: the config is
+  converged once, at start, so a rewritten unit changes nothing a player can see.
 """
 import base64
+import os
 import re
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -197,3 +201,53 @@ def test_the_listen_port_is_open_in_the_node_firewall(ops):
     rules = [c for c in commands(ops) if f"--add-port={port}/tcp --permanent" in c]
     assert rules, f"no firewalld rule opens {port}/tcp"
     assert "--reload" in rules[0], "a permanent rule without a reload does not open the port"
+
+
+def _converge_check_command(node: str = "velocity") -> str:
+    for kind, kwargs in deploy_ops(node):
+        if kind == "shell" and "started from the unit this deploy wrote" in kwargs.get("name", ""):
+            return kwargs["commands"]
+    raise AssertionError("the proxy deploy never compares the running proxy with the unit")
+
+
+def _run_converge_check(tmp_path: Path, started_epoch: str, unit_epoch: str, started_iso: str = "2026-12-01T00:00:00Z"):
+    """Run the emitted check with `podman`, `date` and `stat` stubbed. Those three are the whole
+    input; the node's GNU `date`/`stat` are not what this test is about, so the arithmetic and the
+    message are what it pins."""
+    bin = tmp_path / "bin"
+    bin.mkdir(exist_ok=True)
+    for name, body in (
+        ("podman", '[ "$1" = inspect ] && echo "$STARTED_ISO"; exit 0'),
+        ("date", 'echo "$STARTED_EPOCH"'),
+        ("stat", 'echo "$UNIT_EPOCH"'),
+    ):
+        stub = bin / name
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin}:{os.environ['PATH']}",
+        "STARTED_ISO": started_iso,
+        "STARTED_EPOCH": started_epoch,
+        "UNIT_EPOCH": unit_epoch,
+    }
+    return subprocess.run(["bash", "-c", _converge_check_command()], env=env, capture_output=True, text=True)
+
+
+def test_a_proxy_running_an_old_topology_refuses_and_names_the_restart(tmp_path):
+    """Measured on 205 after the node rename: the deploy had written a unit naming `knighted` and
+    `survival`, while the running proxy still served `plugins` and `vanilla` — green, pingable and
+    wrong, because `start` on a running unit is a no-op and the topology is read once, at start."""
+    result = _run_converge_check(tmp_path, started_epoch="1000", unit_epoch="2000")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "systemctl --user restart velocity.service" in result.stdout, result.stdout
+
+
+def test_a_proxy_started_after_its_unit_passes(tmp_path):
+    assert _run_converge_check(tmp_path, started_epoch="2000", unit_epoch="1000").returncode == 0
+    # The five-second slack covers a deploy that wrote the unit and started the proxy in one run.
+    assert _run_converge_check(tmp_path, started_epoch="2000", unit_epoch="2004").returncode == 0
+
+
+def test_a_proxy_that_is_not_running_has_nothing_to_be_stale(tmp_path):
+    assert _run_converge_check(tmp_path, "1000", "2000", started_iso="").returncode == 0
