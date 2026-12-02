@@ -9,6 +9,12 @@ set -eu
 seed_velocity_config /opt/default-velocity.toml /data/velocity.toml
 converge_velocity_toml /data/velocity.toml
 
+# The proxy's plugins are baked into the image and Velocity loads them from the volume, so they are
+# converged there on every start — same contract as the game images, and the same reason a plugin
+# bump reaches a live volume (containers/lib/plugin-seed.sh).
+. /opt/lib/plugin-seed.sh
+seed_plugins /opt/plugins /data/plugins fleet-plugins
+
 # Same GC rationale as the game images (exa.y2k.diy/garden/jvm-args): ZGC for
 # low pause times. A proxy holds no world data, so the heap stays small.
 exec java "-Xms${JAVA_MEMORY:-512M}" "-Xmx${JAVA_MEMORY:-1G}" \

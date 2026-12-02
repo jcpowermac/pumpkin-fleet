@@ -2,7 +2,7 @@
   {
     "name": "knighted",
     "type": "papermc",
-    "version": "26.3-258-p4",
+    "version": "26.3-258-p5",
     "args": {
       "PAPER_VERSION": "26.3-258",
       "PAPER_SHA256": "c5df5fb9f6155e48380c67c6e2b2dc2581b7db1a4b665d2c3818057b7efb6692"
@@ -20,78 +20,6 @@
         "url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/b0mk8uS6/LuckPerms-Bukkit-5.5.71.jar",
         "sha256": "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d",
         "deps": []
-      },
-      {
-        "name": "ViaVersion",
-        "slug": "viaversion",
-        "source": "hangar",
-        "mc": [
-          "26.3"
-        ],
-        "install_as": "ViaVersion.jar",
-        "version": "5.12.3",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaVersion/versions/5.12.3/PAPER/ViaVersion-5.12.3.jar",
-        "sha256": "8dec6b62c7ec4f355e59175fc8eaeb825719ae8d308723617097dcaab7073531",
-        "deps": [
-          {
-            "slug": "viabackwards",
-            "name": "ViaBackwards",
-            "required": false
-          },
-          {
-            "slug": "viarewind",
-            "name": "ViaRewind",
-            "required": false
-          }
-        ]
-      },
-      {
-        "name": "ViaBackwards",
-        "slug": "viabackwards",
-        "source": "hangar",
-        "mc": [
-          "26.3"
-        ],
-        "install_as": "ViaBackwards.jar",
-        "version": "5.12.3",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaBackwards/versions/5.12.3/PAPER/ViaBackwards-5.12.3.jar",
-        "sha256": "81a1ef49567f76ba4ad43f7489080bc580e3fcf3d9601b7e852820ed4b6cecc7",
-        "deps": [
-          {
-            "slug": "viarewind",
-            "name": "ViaRewind",
-            "required": false
-          },
-          {
-            "slug": "viaversion",
-            "name": "ViaVersion",
-            "required": true
-          }
-        ]
-      },
-      {
-        "name": "ViaRewind",
-        "slug": "viarewind",
-        "source": "hangar",
-        "mc": [
-          "26.3"
-        ],
-        "install_as": "ViaRewind.jar",
-        "version": "4.2.0",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaRewind/versions/4.2.0/PAPER/ViaRewind-4.2.0.jar",
-        "sha256": "f5113ea939353fec6170e6d1b7d2326fab76fa8d0cee594f689796995fc96720",
-        "deps": [
-          {
-            "slug": "viabackwards",
-            "name": "ViaBackwards",
-            "required": true
-          },
-          {
-            "slug": "viaversion",
-            "name": "ViaVersion",
-            "required": true
-          }
-        ]
       },
       {
         "name": "opanel",
@@ -164,28 +92,101 @@
         ]
       }
     ],
-    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag \u2014 it is current for the pinned loader, not trailing it.",
+    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag — it is current for the pinned loader, not trailing it.",
     "excluded": [
       {
         "name": "OPanel",
-        "_note": "considered 2026-11-30: upstream 2.2.12 ships opanel-neoforge only up to MC 1.21.5, and this node is NeoForge 26.2 \u2014 1.21.5 mods do not load on 26.2. opanel-forge-26.3 exists but that is MinecraftForge, not NeoForge."
+        "_note": "considered 2026-11-30, re-checked against the release assets 2026-12-02 (2.3.0-pre1, 2.2.12, 2.2.11): the newest opanel-neoforge jar anywhere upstream is 1.21.5, and this node is NeoForge 26.2 — 1.21.5 mods do not load on 26.2. opanel-forge-26.3 exists but that is MinecraftForge, not NeoForge."
       }
     ]
   },
   {
     "name": "velocity",
     "type": "velocity",
-    "version": "4.3.1-45-p2",
+    "version": "4.3.1-45-p3",
     "args": {
       "VELOCITY_VERSION": "4.3.1-45",
       "VELOCITY_SHA256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75"
     },
-    "plugins": [],
-    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag.",
+    "plugins": [
+      {
+        "name": "ViaVersion",
+        "slug": "viaversion",
+        "source": "hangar",
+        "mc": [
+          "26.3"
+        ],
+        "install_as": "ViaVersion.jar",
+        "version": "5.12.3",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaVersion/versions/5.12.3/PAPER/ViaVersion-5.12.3.jar",
+        "sha256": "8dec6b62c7ec4f355e59175fc8eaeb825719ae8d308723617097dcaab7073531",
+        "deps": [
+          {
+            "slug": "viabackwards",
+            "name": "ViaBackwards",
+            "required": false
+          },
+          {
+            "slug": "viarewind",
+            "name": "ViaRewind",
+            "required": false
+          }
+        ]
+      },
+      {
+        "name": "ViaBackwards",
+        "slug": "viabackwards",
+        "source": "hangar",
+        "mc": [
+          "26.3"
+        ],
+        "install_as": "ViaBackwards.jar",
+        "version": "5.12.3",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaBackwards/versions/5.12.3/PAPER/ViaBackwards-5.12.3.jar",
+        "sha256": "81a1ef49567f76ba4ad43f7489080bc580e3fcf3d9601b7e852820ed4b6cecc7",
+        "deps": [
+          {
+            "slug": "viarewind",
+            "name": "ViaRewind",
+            "required": false
+          },
+          {
+            "slug": "viaversion",
+            "name": "ViaVersion",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "ViaRewind",
+        "slug": "viarewind",
+        "source": "hangar",
+        "mc": [
+          "26.3"
+        ],
+        "install_as": "ViaRewind.jar",
+        "version": "4.2.0",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaRewind/versions/4.2.0/PAPER/ViaRewind-4.2.0.jar",
+        "sha256": "f5113ea939353fec6170e6d1b7d2326fab76fa8d0cee594f689796995fc96720",
+        "deps": [
+          {
+            "slug": "viabackwards",
+            "name": "ViaBackwards",
+            "required": true
+          },
+          {
+            "slug": "viaversion",
+            "name": "ViaVersion",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys — none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag. -p3 adds the Via* suite: translation belongs to the front door, once for the whole fleet, so it is declared here and on no backend (tests/test_manifest.py::test_translation_is_declared_once_in_the_fleet). Hangar publishes the identical jar under its PAPER and VELOCITY platform keys — same sha256, same bytes — so `url` stays the PAPER path and `mc` stays the *game* protocol, which is also what scripts/resolve_plugins.py queries with: Hangar's VELOCITY platformVersion index is the *proxy's* version, and Via still declares only 3.4-4.2.1 there. That ceiling is Hangar metadata, not a runtime gate — 5.12.3 / 5.12.3 / 4.2.0 loaded on this exact jar on 2026-12-02 (spike-notes §30).",
     "excluded": [
       {
         "name": "OPanel",
-        "_note": "considered 2026-11-30: upstream ships no velocity artifact (paper, fabric, folia, forge, neoforge only), so the proxy is panelled by nothing."
+        "_note": "considered 2026-11-30, re-checked against the release assets 2026-12-02: upstream ships no velocity artifact (paper, folia, fabric, forge, neoforge only), so the proxy is panelled by nothing."
       }
     ]
   },

@@ -133,10 +133,12 @@ Not useful for this, noted so it doesn't get re-researched.
 Which server is the subject?
 
 1. **Paper `lobby` only** — smallest useful thing; exercises the plugin set
-   (LuckPerms + Via*) and spark is already bundled. **My pick for the first run.**
+   (LuckPerms + OPanel; the Via* suite sits on the proxy, not on a backend) and spark is already
+   bundled. **My pick for the first run.**
 2. **Each of the four nodes** — answers "what does each hold", but needs spark in the
-   `fabric`/`neoforge` images (manifest change, CI gate, new `-pN`) and removes the
-   ViaVersion fallback, so bots must speak native 26.3.
+   `fabric`/`neoforge` images (manifest change, CI gate, new `-pN`). Translation is on the proxy
+   (2026-12-02), so a bot reaching a node **directly** must speak that node's native protocol;
+   through the proxy it may speak anything Via* translates.
 3. **Paper, `stable` vs `stable-next`** — a regression gate: same ladder, same world
    copy, same seed, diff the MSPT curves. Biggest harness (repeatability, world pinning,
    a verdict, a CI shape), and the most valuable over time.

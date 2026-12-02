@@ -135,6 +135,16 @@ def test_plugin_declaring_images_bake_them():
             assert "PLUGIN_TRIPLETS" not in dockerfile, name
 
 
+def test_plugin_images_seed_their_bundled_jars():
+    """Baking is half the job: the jars land in the image, but the server reads them from the
+    volume, so an entrypoint that never calls `seed_plugins` ships a server with no plugins at
+    all — and the image looks fine. Same stage/test pairing as `test_plugin_images_bake_them`."""
+    for name, image in IMAGES.items():
+        entrypoint = (REPO / "containers" / image["type"] / "entrypoint.sh")
+        if image.get("plugins"):
+            assert "seed_plugins" in entrypoint.read_text(), name
+
+
 def test_plugins_stage_rejects_a_ragged_triplet_list():
     # The stage consumes `url install_as sha256` triples three at a time, so a hand-edited
     # install_as or sha256 leaves a ragged tail the loop silently drops: the image then
@@ -145,15 +155,39 @@ def test_plugins_stage_rejects_a_ragged_triplet_list():
             assert 'PLUGIN_TRIPLETS is not a list of triples' in dockerfile, name
 
 
+VIA = {"ViaVersion", "ViaBackwards", "ViaRewind"}
+
+
 def test_knighted_plugin_set_is_exact():
-    # ViaBackwards and ViaRewind are declared here rather than conjured by the resolver:
-    # Hangar calls them optional dependencies of ViaVersion, which describes ViaVersion's
-    # packaging, not what this fleet wants loaded (older clients need ViaBackwards).
-    assert {p["name"] for p in IMAGES["knighted"]["plugins"]} == {
-        "LuckPerms", "ViaVersion", "ViaBackwards", "ViaRewind", "opanel"}
+    assert {p["name"] for p in IMAGES["knighted"]["plugins"]} == {"LuckPerms", "opanel"}
     assert {p["install_as"] for p in IMAGES["knighted"]["plugins"]} == {
-        "LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar",
-        "opanel-paper.jar"}
+        "LuckPerms.jar", "opanel-paper.jar"}
+    # Version translation belongs to the front door, once for the whole fleet: a backend that
+    # carries it answers old-protocol clients *directly*, which is a second translation path to
+    # keep in sync and a reason for a backend's plugin set to differ from its peers'.
+    assert not {p["name"] for p in IMAGES["knighted"]["plugins"]} & VIA
+
+
+def test_velocity_plugin_set_is_exact():
+    """The proxy is where Via* lives. Declared in full rather than left to the resolver: Hangar
+    calls ViaBackwards and ViaRewind *optional* dependencies of ViaVersion, which describes
+    ViaVersion's packaging, not what this fleet wants loaded (older clients need ViaBackwards)."""
+    assert {p["name"] for p in IMAGES["velocity"]["plugins"]} == VIA
+    assert {p["install_as"] for p in IMAGES["velocity"]["plugins"]} == {
+        "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar"}
+    for plugin in IMAGES["velocity"]["plugins"]:
+        # One Via jar serves both platforms — Hangar's PAPER and VELOCITY download entries are
+        # the same file — so the manifest must not pretend there is a proxy-specific artifact.
+        assert plugin["url"].count(".jar") == 1, plugin["name"]
+        assert "/PAPER/" in plugin["url"] or "/VELOCITY/" in plugin["url"], plugin["name"]
+
+
+def test_translation_is_declared_once_in_the_fleet():
+    """Via* on a backend and on the proxy is the same translation done twice per packet, and the
+    two pins drift independently. Exactly one image in the fleet may carry it: the proxy."""
+    carriers = {name for name, image in IMAGES.items()
+                if {p["name"] for p in image.get("plugins", [])} & VIA}
+    assert carriers == {"velocity"}, carriers
 
 
 def _mc_series(image: dict) -> str | None:

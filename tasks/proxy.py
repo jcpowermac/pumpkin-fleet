@@ -8,6 +8,7 @@ forwarding) and one generated secret that only ever moves by path.
 Usage: uv run pyinfra inventory/hosts.py --limit velocity tasks/proxy.py
 """
 import base64
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -21,6 +22,14 @@ sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import nodes  # noqa: E402
 import proxy  # noqa: E402
 import render_quadlet  # noqa: E402
+
+# scripts/fleet/ holds plain scripts, not a package, so the check's own module is loaded by path —
+# the same way tasks/gameserver.py gets it, and the reason the declared set is never restated here.
+_spec = importlib.util.spec_from_file_location(
+    "verify_plugins", REPO / "scripts" / "fleet" / "verify-plugins.py"
+)
+verify_plugins = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(verify_plugins)
 
 REGISTRY = nodes.REGISTRY
 
@@ -178,14 +187,62 @@ server.shell(
     commands="systemctl --user enable --now podman-auto-update.timer",
 )
 
-# No plugin check on this node: `velocity` declares `"plugins": []` in containers/images.json,
-# so verify-plugins.py would have an empty declared set and nothing it could say about it.
+# --- the plugin check -----------------------------------------------------
+# The proxy carries the Via* suite, so a bad bump here takes every backend with it. Same check as
+# the game nodes and the same source of truth: the declared set comes from containers/images.json,
+# never hand-maintained here. Velocity prints `Done (…)!` once its plugins have had their chance,
+# so verify-plugins.py needs no proxy-specific startup signature (proved on the fleet's own jar,
+# spike-notes §30).
+expected_jars = verify_plugins.expected_jars(REPO / "containers" / "images.json", node)
+server.shell(name="Create /etc/fleet", commands="mkdir -p /etc/fleet", _sudo=True)
+_push(
+    name=f"Install the expected plugin list ({node})",
+    text="".join(f"{name}\n" for name in sorted(expected_jars)),
+    dest=f"/etc/fleet/expected-plugins.{node}.txt",
+    sudo=True,
+)
+# Created here because this is the first thing written into it; mc-ping.py below lands in the same dir.
+server.shell(name=f"Create {render_quadlet.FLEET_LIB}", commands=f"mkdir -p {render_quadlet.FLEET_LIB}", _sudo=True)
+_push(
+    name="Install verify-plugins.py",
+    text=(REPO / "scripts" / "fleet" / "verify-plugins.py").read_text(),
+    dest=f"{render_quadlet.FLEET_LIB}/verify-plugins.py",
+    sudo=True,
+)
+server.shell(
+    name="Remove expected plugin lists of other images",
+    commands=(
+        "find /etc/fleet -maxdepth 1 -name 'expected-plugins.*.txt' "
+        f"! -name 'expected-plugins.{node}.txt' -delete"
+    ),
+    _sudo=True,
+)
+_verify_timer, _verify_service = render_quadlet.render_verify_units(node, node, data_dir)
+_push(
+    name="Install fleet-verify.service",
+    text=_verify_service,
+    dest=f"{render_quadlet.REGISTRY_UNITS}/fleet-verify.service",
+    sudo=True,
+)
+_push(
+    name="Install fleet-verify.timer",
+    text=_verify_timer,
+    dest=f"{render_quadlet.REGISTRY_UNITS}/fleet-verify.timer",
+    sudo=True,
+)
+# The timer, not just the deploy-time run: podman-auto-update.timer replaces the container inside
+# core's user manager — here it replaces the proxy every backend routes through — and nothing else
+# would re-check it.
+server.shell(
+    name="Enable fleet-verify.timer",
+    commands="systemctl daemon-reload && systemctl enable --now fleet-verify.timer",
+    _sudo=True,
+)
 
 # The bind port is what the design hangs on: the Omada forward and every client assume 24587,
 # while the proxy's own default config says 25565 — a proxy that ignored the converge would
 # look healthy and listen somewhere nobody sends traffic. Retried because Velocity binds only
 # after it has read and converged its config.
-server.shell(name=f"Create {render_quadlet.FLEET_LIB}", commands=f"mkdir -p {render_quadlet.FLEET_LIB}", _sudo=True)
 _push(
     name=f"Install mc-ping.py ({node})",
     text=(REPO / "scripts" / "mc-ping.py").read_text(),

@@ -29,9 +29,6 @@ CLEAN = (FIXTURES / "paper_log_clean.txt").read_text()
 FAILING = (FIXTURES / "paper_log_plugin_failure.txt").read_text()
 DECLARED = {
     "LuckPerms.jar",
-    "ViaVersion.jar",
-    "ViaBackwards.jar",
-    "ViaRewind.jar",
     "opanel-paper.jar",
 }
 
@@ -43,10 +40,13 @@ def test_expected_jars_come_from_the_manifest_as_canonical_names():
     assert "LuckPerms-Bukkit-5.5.71.jar" not in verify_plugins.expected_jars(MANIFEST, "knighted")
 
 
-def test_image_without_declared_plugins_expects_nothing():
-    """velocity declares `"plugins": []`; an empty set must still be ok — a proxy loads no jar,
-    so its node-side check has nothing to look for and must not report a failure."""
-    assert verify_plugins.expected_jars(MANIFEST, "velocity") == set()
+def test_image_without_declared_plugins_expects_nothing(tmp_path):
+    """An image that declares no plugins must give an empty set and stay ok — the check has nothing
+    to look for, so it must not report a failure. Written against a stub manifest, because every
+    image in the fleet declares a set now."""
+    manifest = tmp_path / "images.json"
+    manifest.write_text('[{"name": "velocity", "plugins": []}]')
+    assert verify_plugins.expected_jars(manifest, "velocity") == set()
 
 
 def test_an_unknown_image_says_so():
@@ -205,12 +205,12 @@ def test_a_volume_with_neither_plugins_nor_mods_is_a_failure(tmp_path):
     out, status = run_cli(tmp_path, [], CLEAN, volume=volume, jar_dir=None)
     assert out.returncode == 0, out.stderr
     assert "failure: no plugins/ or mods/ under" in status, status
-    assert "missing: ViaVersion.jar" in status, status
+    assert "missing: LuckPerms.jar" in status, status
 
 
 def test_an_empty_expected_set_is_ok(tmp_path):
-    """velocity and neoforge declare no plugins; an image that ships none must not look
-    broken just because its volume holds only server state."""
+    """An image that ships no jars must not look broken just because its volume holds only server
+    state — the declared set, not the volume, is what the verdict keys off."""
     out, status = run_cli(tmp_path, [".fleet-plugins", "luckperms"], CLEAN, image="velocity", expected=set())
     assert out.returncode == 0, out.stderr
     assert status == "ok\n", status
@@ -222,7 +222,7 @@ def test_status_file_reports_a_missing_jar_but_the_unit_still_exits_zero(tmp_pat
     out, status = run_cli(tmp_path, ["LuckPerms.jar"], CLEAN)
     assert out.returncode == 0, out.stderr
     assert status.startswith("missing: "), status
-    assert "ViaVersion.jar" in status
+    assert "opanel-paper.jar" in status
 
 
 def test_status_file_names_the_failing_log_line(tmp_path):

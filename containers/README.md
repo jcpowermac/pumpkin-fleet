@@ -12,13 +12,23 @@ workflow reads it to build its matrix; edit it and push to bump anything.
 |---|---|---|---|
 | `papermc` | `knighted` | `paper-26.3-258.jar` | Bukkit/Paper plugin API + OPanel |
 | `neoforge` | `neoforge` | installer, resolved at build | modded server; **the loader and Proxy Compatible Forge move together** (below) |
-| `velocity` | the proxy VM | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25 |
+| `velocity` | the proxy VM | `velocity-4.3.1-45.jar` | proxy; Velocity 4 requires Java 25; **the Via* suite lives here, not on a backend** (below) |
 | `fabric` | `lobby`, `survival` | installer-resolved | Fabric server + OPanel; loader, libraries and Mojang jar are generated at build |
 
 Two servers of one base are two images: same Dockerfile, same base layers, different plugin stage
 and different tag. A mod added to `survival` never reaches `lobby`, and each server is promoted on
 its own — which is why the plugin lists are written out in full per server instead of inherited:
 the entry *is* what that server runs.
+
+**Version translation is declared once, on the proxy.** ViaVersion, ViaBackwards and ViaRewind ride
+in `velocity` and on no backend, so one plugin set translates for every server and no backend's
+old-client behaviour drifts from its peers'. `tests/test_manifest.py::test_translation_is_declared_once_in_the_fleet`
+keeps it that way. Read the consequence before debugging a refused login: a client that needs
+translation reaches a backend only *through* the proxy — an old client hitting a node's own 25565 is
+refused, and under `modern` forwarding the proxy itself refuses anything below 1.13
+(`docs/spike-notes.md` §30). Hangar publishes one Via jar under both its `PAPER` and `VELOCITY` keys
+(same sha256), and its `VELOCITY` version index is the *proxy's* version, so `images.json` keeps the
+`PAPER` url and the `mc` of the game, which is also what `scripts/resolve_plugins.py` selects with.
 
 Versions live in `containers/images.json` and are deliberately not repeated here: the table
 duplicated them once and went stale the same week the scheme was written.

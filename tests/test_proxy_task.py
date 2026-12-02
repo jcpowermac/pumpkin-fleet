@@ -179,10 +179,17 @@ def test_the_proxy_answers_its_own_status_ping(ops):
     assert "mc-ping.py 10.10.10.52 24587" in ping[-1]
 
 
-def test_the_plugin_check_is_absent_by_name(ops):
-    all_text = "\n".join(commands(ops))
-    assert "expected-plugins" not in all_text
-    assert "fleet-verify" not in all_text
+def test_the_plugin_check_is_installed_by_name(ops):
+    """`velocity` declares the Via* suite, so a bad proxy bump takes every backend with it and
+    the game nodes' check applies here too — against `velocity`'s own declared set, and pointed at
+    the proxy's data dir and container name."""
+    unit = pushed(ops, "/etc/systemd/system/fleet-verify.service")
+    assert "--image velocity" in unit
+    assert f"--data-dir {proxy_lib.PROXY_DATA_DIR} " in unit
+    assert "--container velocity" in unit
+    expected = pushed(ops, "/etc/fleet/expected-plugins.velocity.txt")
+    assert expected.split() == ["ViaBackwards.jar", "ViaRewind.jar", "ViaVersion.jar"]
+    assert any("systemctl enable --now fleet-verify.timer" in c for c in commands(ops))
 
 
 def test_the_data_dir_belongs_to_the_container_uid(ops):

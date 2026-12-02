@@ -376,6 +376,10 @@ Fails the run if any node's verdict is not `ok`, or if the node's expected-jar f
 matches `containers/images.json` (which `podman-auto-update.timer` can move long after a
 deploy). On the node itself: `cat /run/fleet-verify.status`, `systemctl status fleet-verify.service`.
 
+The proxy is in the same net since it started carrying the Via* suite —
+`uv run pyinfra inventory/hosts.py --limit velocity tasks/verify.py`, whose status file says
+`missing: ViaVersion.jar` if a proxy bump failed to load.
+
 ### 5.5 Prove, then promote
 
 Nothing reaches a node without a proof run first, and the proof does not happen on a node. One script,
@@ -502,6 +506,14 @@ group. After changing either, elevate and **reload Cockpit** (spike-notes §16).
 One proxy (VM 205) in front of the game nodes, Velocity **modern forwarding**, and one shared
 secret. `configs/pins.env` decides who is behind it (`PROXY_NODES`), so every recipe below is a
 pin line plus deploys — nothing is hand-edited on a node.
+
+**The proxy owns version translation.** ViaVersion, ViaBackwards and ViaRewind ride in the
+`velocity` image and on no backend (`containers/README.md`), so an old-protocol client reaches a
+server *through* 205 or not at all. Two edges of that: a node reached on its own 25565 runs only
+what its image ships, which for a backend is no translation at all; and through the proxy the floor
+is **1.13**, not 1.7 — `modern` forwarding signs identity with a login custom payload, which starts
+at 1.13, and ViaVersion refuses anything older (measured, `docs/spike-notes.md` §30). A client
+version you want to admit therefore has to come through the proxy.
 
 **Proxy a node.** Add its name to `PROXY_NODES` in `configs/pins.env`, commit, deploy it, then
 run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10:

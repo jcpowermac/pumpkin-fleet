@@ -821,3 +821,64 @@ newly named image has no `stable` at all until it is seeded: dispatch
 idiom with SC1007 — it reads the empty assignment prefix as `VAR= cmd`. Only `scripts/fleet/*.sh` are
 linted, which is why the same line in `tests/*.sh` is quiet; the two edge scripts carry a
 `# shellcheck disable=SC1007` with the reason rather than a change to the idiom.
+
+## 30. Hangar says Via supports "Velocity 3.4–4.2.1" and the proxy is 4.3.1
+
+Moving the Via* suite from `knighted` to the proxy looked blocked: every Via release declares
+`VELOCITY: ["3.4-4.2.1"]` (ViaRewind: `3.4-3.5`), so a `platform=VELOCITY` lookup with the fleet's
+proxy version answers **nothing** — `?platform=VELOCITY&platformVersion=4.3.1` → `[]` — and
+`scripts/resolve_plugins.py` would have reported "no build for MC 26.3". Two things were behind it.
+
+**Hangar's `platformVersion` means the platform's own version.** On `PAPER` it is the Minecraft
+version (so `26.3` works, and is what the resolver queries with); on `VELOCITY` it is the *proxy*
+version, so `platformVersion=26.3` is empty for a reason that has nothing to do with Minecraft. The
+declaration itself (`platformDependenciesFormatted`) reads `{"PAPER": ["1.8-26.3"], "VELOCITY":
+["3.4-4.2.1"]}` — a range someone types, not a test result. ViaVersion's own CI builds against
+`velocity-api 3.4.0` (`gradle/libs.versions.toml`), which says the range tracks what upstream has
+bothered to name, not what it rejects.
+
+**It is the same jar either way.** The `PAPER` and `VELOCITY` download entries of ViaVersion 5.12.3
+have the same `sha256Hash` (`8dec6b62…`), the same size and the same URL — Hangar serves one binary
+under two platform keys. So the manifest keeps the `/PAPER/` url and `mc: ["26.3"]`, and the
+resolver keeps asking `PAPER`: that query *is* the MC-compatibility oracle for these bytes.
+
+Whether the declared ceiling stops it loading was measured, not argued — the fleet's exact proxy jar
+(fill-data object id verified) plus ViaVersion 5.12.3, ViaBackwards 5.12.3 and ViaRewind 4.2.0 in
+`./plugins`, on the fleet's own base image:
+
+```sh
+podman run --rm --platform linux/amd64 -v "$PWD":/data:z -w /data \
+  docker.io/eclipse-temurin:25-jre-ubi10-minimal java -jar /data/velocity.jar
+```
+
+```
+Loaded plugin viaversion 5.12.3 …   Loaded plugin viabackwards 5.12.3 …
+Loaded plugin viarewind ${version} …        Loaded 4 plugins
+[viaversion] ViaVersion detected lowest supported version by the proxy: 1.7.2-1.7.5 (4)
+[viaversion] Highest supported version by the proxy: 26.3 (777)
+Done (14.25s)!
+```
+
+No load failure, no exception, and `${version}` is upstream's own unexpanded token in ViaRewind's
+`velocity-plugin.json`.
+
+**The announced floor depends on forwarding mode, and this is the part that changes behaviour.** The
+same image, same jars, one converged key apart:
+
+| `player-info-forwarding-mode` | lowest client Via accepts | oldest client that can play |
+|---|---|---|
+| `none` (upstream default) | `1.7.2-1.7.5 (4)` | 1.7 |
+| `modern` (what this fleet runs) | `1.13 (393)` | 1.13 |
+
+ViaVersion will not take a client below 1.13 through a proxy that signs identity, which is the
+right call — the forwarding handshake is a login custom payload, and custom payloads start at 1.13.
+ViaRewind's 1.7/1.8 support is therefore unreachable here no matter what it registers. It matters
+because `knighted` ran Via *without* a proxy in front of it: through the proxy the fleet's floor moves
+from 1.7 up to 1.13, and 1.7–1.12 players who could reach `knighted` directly cannot reach anything.
+Decide that on purpose (`docs/operations.md` §5.11), don't discover it in a support message.
+
+What this does **not** prove: translation under real play, or x86_64-native execution — the runs were
+emulated on the laptop (§25). Two useful side-effects: Velocity prints `Done (…)!` like Paper, so
+`verify-plugins.py` needed no proxy-specific startup signature; and because `plugin-seed.sh` retires
+names an image stops bundling, the Via jars leave `knighted`'s volume by themselves on its next
+start — a stale copy would otherwise keep loading and put translation back on a backend.

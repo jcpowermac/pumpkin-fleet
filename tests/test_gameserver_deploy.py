@@ -179,9 +179,6 @@ def test_the_deploy_removes_expected_lists_of_servers_this_node_does_not_run():
 def test_the_expected_list_is_the_manifest_declaration():
     assert pushed(deploy_ops("knighted"), "/etc/fleet/expected-plugins.knighted.txt").split() == [
         "LuckPerms.jar",
-        "ViaBackwards.jar",
-        "ViaRewind.jar",
-        "ViaVersion.jar",
         "opanel-paper.jar",
     ]
 

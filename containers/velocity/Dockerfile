@@ -19,6 +19,26 @@ ADD --checksum=sha256:${VELOCITY_SHA256} \
 RUN python3 -c "import zipfile; open('/tmp/default-velocity.toml','wb').write(zipfile.ZipFile('/tmp/velocity.jar').read('default-velocity.toml'))" \
  && test -s /tmp/default-velocity.toml
 
+# The plugins declared in containers/images.json (the Via* suite: version translation lives at the
+# front door, once for the whole fleet), fetched in a throwaway stage so the runtime stage stays a
+# plain copy. Same stage as the game images, so the same rules apply — see papermc/Dockerfile.
+FROM docker.io/library/fedora:42 AS plugins
+ARG PLUGIN_TRIPLETS
+# An image carrying this stage declares plugins, so an empty arg means the manifest
+# and the build disagree — fail rather than ship a proxy with none of them.
+RUN set -eu; \
+    if [ -z "${PLUGIN_TRIPLETS:-}" ]; then \
+      echo "PLUGIN_TRIPLETS is empty but this image declares plugins" >&2; exit 1; \
+    fi; \
+    mkdir -p /opt/plugins; cd /opt/plugins; \
+    set -- ${PLUGIN_TRIPLETS}; \
+    while [ "$#" -ge 3 ]; do \
+      curl -fsSL "$1" -o "$2"; echo "$3  $2" | sha256sum -c; shift 3; \
+    done; \
+    [ "$#" -eq 0 ] || { echo "PLUGIN_TRIPLETS is not a list of triples" >&2; exit 1; }
+# shortcut: the arg is word-split, so no url or install_as may contain whitespace
+# (all four CDNs satisfy); upgrade to a TSV build arg if one ever needs it.
+
 FROM eclipse-temurin:25-jre-ubi10-minimal
 
 ARG VELOCITY_VERSION
@@ -29,6 +49,10 @@ ADD --chmod=0644 --checksum=sha256:${VELOCITY_SHA256} \
     /opt/velocity.jar
 
 COPY --chown=1000:1000 --from=proxyconfig /tmp/default-velocity.toml /opt/default-velocity.toml
+# --chown on every COPY: a `chown -R` after a COPY copies those files up into a new layer instead
+# of editing them, so the bundled jars would be in the image twice.
+COPY --chown=1000:1000 --from=plugins /opt/plugins /opt/plugins
+COPY --chown=1000:1000 containers/lib/plugin-seed.sh /opt/lib/plugin-seed.sh
 COPY --chown=1000:1000 containers/lib/proxy-config.sh /opt/lib/proxy-config.sh
 COPY containers/velocity/entrypoint.sh /opt/entrypoint.sh
 # UBI minimal ships no uid 1000, so it can be claimed directly, and no
