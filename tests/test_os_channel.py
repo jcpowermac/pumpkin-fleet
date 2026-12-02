@@ -25,7 +25,7 @@ def test_promote_os_is_a_dispatch_with_one_input():
 
 def test_a_promote_dispatch_does_not_rebuild_latest():
     """Rebuilding on a promote run would re-push :latest, moving the digest the promote job was
-    just asked to verify out from under the canary node."""
+    just asked to verify — the promote would point a channel at bytes that no longer exist."""
     text = WORKFLOW.read_text()
     bluebuild = text[text.index("  bluebuild:"):text.index("  promote-os:")]
     assert "if: github.event_name != 'workflow_dispatch' || github.event.inputs.digest == ''" in bluebuild

@@ -235,3 +235,65 @@ Consequences that follow from the manifest shape, all of them wanted:
 - A server's image is named for the server (`pumpkin-fleet/lobby`), and its `type` names the
   Dockerfile and the base server version. The registry path is never hand-written twice:
   `nodes.py` holds the registry, the manifest holds the names.
+
+## Amendment (2026-12-02): the canary node is deleted; release proof is a VM that dies
+
+The operator's words when shown the running fleet: *"I don't want a minecraft server that is
+production to run a canary, that doesn't make sense to me. when a new container is to be released it
+should be tested on a temporary machine, cycled between the server types, then deleted."*
+
+That kills `CANARY_NODE`. The canary was the wrong shape in both directions at once: it put unproven
+bytes in front of players on a node that also had a world on it, and — because a canary is one node
+running one server — it proved exactly one of the four servers before `stable` moved. Every other
+server reached the fleet having been run by nothing. The design below replaces the *slot* with a
+*machine that exists for the run*.
+
+### What replaces it
+
+`scripts/fleet/45-prove-release.sh`: create → prove → destroy.
+
+| | |
+|---|---|
+| VM | `VMID_PROVE` (191), `IP_PROVE` (`10.10.10.98`), `MEM_MB_PROVE` (8192 — the largest game type's container, because the rig boots every type in it in turn) |
+| Shape | the same qcow2 and the same `templates/fleet.ign.butane` as a node, so the thing under test runs in a node-shaped machine — and **no `scsi1`, no zvol, no `/var/srv`**: it holds nothing, which is what makes an unconditional destroy safe |
+| Cycle | `prove-images.py` boots every game server in `containers/images.json` (its `type` ∈ `nodes.SERVER_TYPES`), status-pings each, stops each — one at a time, because they all bind `25565` on `Network=host` |
+| Destroy | an `EXIT` trap: a proof that fails halfway still deletes the VM, because a proof VM left running is a VM someone mistakes for a node |
+| Ownership | created with `description: fleet-prove`; refuses a `VMID_PROVE` that names a fleet VM, and refuses an existing VM at that ID whose description is not the marker. `tests/test_node_lists_agree.py` checks the pins for the same collision from the other side |
+| Room | refuses to create it unless pve3 has `MEM_MB_PROVE` + 1 GB free — an 8 GB VM on a tight host OOM-kills the fleet, not the proof |
+| Flags | `--channel TAG` (default `PROVE_CHANNEL`), `--recreate`, `--keep`, `--dry-run` |
+
+### Channels after the change
+
+- Every node renders `FLEET_CHANNEL` (`stable`). `channel_for(node)` became `fleet_channel()`: there is
+  no per-node channel left to choose, and a function whose only branch was a canary comparison is a
+  way to accidentally put a production node on an unreleased build.
+- `stable-next` stays, with a different consumer: CI still publishes it on every merge, and the proof VM
+  is the only thing that pulls it. A build reaches a player only through a promote dispatch.
+- The OS follows the same rule: `pumpkin-os:latest` is BlueBuild's daily build and **nothing follows
+  it**. `OS_TAG_CANARY` is gone, and `knighted` — which had been created on `:latest` — was hand-rebased
+  to `:stable` (spike-notes §14 has the recipe) and rebooted onto it.
+
+### What this cost, and what it does not buy
+
+The old promote runbook ("join the canary, check the server, promote its digest") is gone, and with it
+the only *human* look a build got before promotion. A proof run says an image boots, loads its
+mods/plugins far enough to answer a status query, generates a world and stops on `SIGTERM`; it does not
+say the server is fun, or that a plugin behaves. `--keep` exists so an operator can join the proof VM
+(`10.10.10.98:25565`) and play the build before promoting — that is the replacement for joining the
+canary, and it is optional now rather than the gate.
+
+A proof VM proves the *image*. The quadlet unit, the zvol mount and `podman-auto-update.timer` are
+per-node and are still proven by deploying the node; a fresh VM cannot show a node's boot path.
+
+The cost, measured on the first real run: **4 minutes end to end** — a 10 GiB qcow2 import, a 148-second
+first boot (the Ignition rebase onto `pumpkin-os:stable` plus its reboot), four servers booted and
+stopped one after another, and the delete. The rebase is the only variable part, so a VM worth keeping
+is worth keeping: `--keep` leaves the machine up, the next run reuses it (still re-checking the booted
+deployment), and the destroy stays unconditional for every run that was not told otherwise.
+
+### Live effects of this decision
+
+`knighted` moved from `knighted:stable-next` to `knighted:stable` (redeploy, restart, verify, ping) and
+from `pumpkin-os:latest` to `pumpkin-os:stable` (rebase, reboot, container returned on its own —
+`WantedBy=default.target` plus linger, not `enable`). No node in the fleet now follows a channel that
+CI moves without a human.

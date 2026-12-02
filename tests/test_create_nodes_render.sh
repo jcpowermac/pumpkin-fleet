@@ -43,7 +43,8 @@ out=$(HOME="$home" PATH="$bin:$PATH" bash "$CREATE" --render-only 2>&1); code=$?
 [ "$code" -eq 0 ] || fail "--render-only exited $code: $out"
 [ -s "$work/calls.log" ] && fail "--render-only contacted pve3: $(cat "$work/calls.log")"
 
-# The channel split, per node: three follow the promoted tag, the canary node the canary tag.
+# Every node is created on the promoted OS tag — there is no node that follows the unreleased one,
+# and a render that says `:latest` would put a production VM on BlueBuild's daily build.
 # The node list comes from the script's own NODES array, so adding a node cannot leave a
 # hardcoded count behind asserting the wrong thing.
 node_names=$(sed -n 's/^  "${VMID_[A-Z]*}:\([a-z]*\):.*/\1/p' "$CREATE")
@@ -55,12 +56,13 @@ for n in $node_names; do
   # The .ign is what pve3 is handed; a render that produced no ignition is not a render.
   [ -s "$REPO/build/nodes/$n.ign" ] || fail "$n produced no ignition (build/nodes/$n.ign is empty)"
 done
-for n in lobby survival neoforge; do
+for n in $node_names; do
   grep -q 'ostree-unverified-registry:ghcr.io/jcpowermac/pumpkin-os:stable' \
     "$REPO/build/nodes/$n.butane" || fail "$n is not on the stable OS channel: $lines"
 done
-grep -q 'ostree-unverified-registry:ghcr.io/jcpowermac/pumpkin-os:latest' \
-  "$REPO/build/nodes/knighted.butane" || fail "canary node knighted is not on the canary tag: $lines"
+if grep -l 'pumpkin-os:latest' "$REPO"/build/nodes/*.butane >/dev/null 2>&1; then
+  fail "a node is being created on the unreleased OS tag: $(grep -l 'pumpkin-os:latest' "$REPO"/build/nodes/*.butane)"
+fi
 
 # The guard must key on the rendered image, not on a hardcoded uCore grep: a node booted on
 # pumpkin-os would otherwise rebase + reboot forever (docs/spike-notes.md §14).
@@ -121,16 +123,13 @@ for leftover in plugins.butane plugins.ign vanilla.butane vanilla.ign; do
   [ ! -e "$alt3/build/nodes/$leftover" ] || fail "a retired node's render survived: build/nodes/$leftover"
 done
 
-# A typo in CANARY_NODE must not be a green run that quietly leaves every node on the promoted
-# channel with nothing following the canary build. Run the same script against a pins copy whose
-# CANARY_NODE matches no node name (separate tree: the script sources configs/pins.env by path).
-alt=$work/alt; mkdir -p "$alt/scripts/fleet" "$alt/configs" "$alt/templates"
-cp "$CREATE" "$alt/scripts/fleet/20-create-nodes.sh"
-cp "$REPO/templates/fleet.ign.butane" "$alt/templates/"
-sed 's/^CANARY_NODE=knighted$/CANARY_NODE=knightd/' "$REPO/configs/pins.env" > "$alt/configs/pins.env"
-out2=$(HOME="$home" PATH="$bin:$PATH" bash "$alt/scripts/fleet/20-create-nodes.sh" --render-only 2>&1); code2=$?
-[ "$code2" -ne 0 ] || fail "CANARY_NODE=knightd left all the nodes on the promoted channel with exit 0"
-case "$out2" in *knightd*) ;; (*) fail "the CANARY_NODE failure did not name the value: $out2" ;; esac
-[ -s "$work/calls.log" ] && fail "the typo run contacted pve3: $(cat "$work/calls.log")"
+# The proof VM is deliberately not a node here: 20-create-nodes.sh would demand a world zvol for it
+# and 15-ensure-data-disks.sh would create one. `--only prove` has to be an error that names the real
+# nodes, not a run that creates something half-way between the two.
+out2=$(HOME="$home" PATH="$bin:$PATH" bash "$CREATE" --only prove --render-only 2>&1); code2=$?
+[ "$code2" -ne 0 ] || fail "--only prove rendered a fleet node that does not exist"
+case "$out2" in *prove*) ;; (*) fail "the --only prove failure did not name what was asked: $out2" ;; esac
+case "$out2" in *knighted*) ;; (*) fail "the --only prove failure did not name the real nodes: $out2" ;; esac
+[ -s "$work/calls.log" ] && fail "the prove run contacted pve3: $(cat "$work/calls.log")"
 
-echo "OK: --render-only renders all the nodes offline, on the right channel, contacting nothing"
+echo "OK: --render-only renders all the nodes offline, on the promoted channel, contacting nothing"

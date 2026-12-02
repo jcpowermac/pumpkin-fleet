@@ -23,9 +23,13 @@ def pin(key: str) -> str:
     raise KeyError(f"{key} is missing from configs/pins.env")
 
 
-def channel_for(node: str) -> str:
-    """The canary is chosen by node name (never a VMID) and follows the pre-promotion tag."""
-    return pin("FLEET_CHANNEL_CANARY") if node == pin("CANARY_NODE") else pin("FLEET_CHANNEL")
+def fleet_channel() -> str:
+    """Every node runs the promoted channel — there is no node that runs the unreleased one.
+
+    `PROVE_CHANNEL` (stable-next) exists to be proven and then promoted: an unpublished build is
+    cycled through a throwaway VM by `scripts/fleet/45-prove-release.sh`, which is deleted either way.
+    A canary node is a production node running the unproven build, and the fleet has outgrown that."""
+    return pin("FLEET_CHANNEL")
 
 
 def render_container_unit(
@@ -48,7 +52,7 @@ def render_container_unit(
     # ConditionPathIsMountPoint is emitted in [Unit], which quadlet copies into the unit it
     # generates: a boot with the zvol missing or renamed then leaves the container stopped
     # instead of bind-mounting a plain directory on the OS disk and generating a new world.
-    # UNPROVEN UNTIL THE CANARY: podman-systemd.unit(5) documents [Unit] keys as copied, but
+    # UNPROVEN OFFLINE: podman-systemd.unit(5) documents [Unit] keys as copied, but
     # the generator is not exercised offline, and nothing here can prove a user manager
     # evaluates the key. A failed Condition* *skips* the start with no retry, so the deploy
     # could not see it if it were skipped — hence the deploy-side check after `start`, which

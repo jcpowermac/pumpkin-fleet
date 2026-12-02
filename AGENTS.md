@@ -71,8 +71,8 @@ servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.
   start` is a no-op on a running unit (that is what stops every redeploy bouncing a live server), so
   a node switched from papermc to fabric keeps serving papermc — and the deploy now catches that and
   refuses, naming `systemctl --user restart <node>.service`. Run it, then re-run the deploy
-  (operations.md §5.3). Prove a server type on real hardware with `scripts/fleet/prove-images.py`,
-  which stops the canary's own container (§5.13).
+  (operations.md §5.3). Prove server images on real hardware with `scripts/fleet/45-prove-release.sh`:
+  it builds a throwaway VM, boots every game server in it, and destroys it (§5.5).
 - **The nodes are x86_64; the laptop is arm64.** A container proof run locally proves the
   manifest wiring and nothing about the fleet's architecture. Prove a server image by running it
   on a node (`podman run` a throwaway container with its own volume and port — no risk to the

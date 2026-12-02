@@ -89,6 +89,24 @@ def test_every_node_list_names_the_same_nodes_in_the_same_order(source, read_nam
     assert read_names() == list(nodes.node_names()), f"{source} disagrees with scripts/fleet/nodes.py"
 
 
+def test_the_proof_vm_is_not_one_of_the_fleet_vms():
+    """`45-prove-release.sh` destroys VMID_PROVE on the way out, and the script's own guard reads
+    these pins. If a rename or a renumber ever points VMID_PROVE at a game node, the proof run deletes
+    a production VM — so the pins are checked here as well as in the script that trusts them."""
+    prove_vmid, prove_ip = render_quadlet.pin("VMID_PROVE"), render_quadlet.pin("IP_PROVE")
+    fleet = {render_quadlet.pin(f"VMID_{n.upper()}"): n for n in nodes.node_names()}
+    assert prove_vmid not in fleet, f"VMID_PROVE={prove_vmid} is {fleet[prove_vmid]}"
+    fleet_ips = {render_quadlet.pin(f"IP_{n.upper()}") for n in nodes.node_names()}
+    assert prove_ip not in fleet_ips, f"IP_PROVE={prove_ip} is a fleet node's address"
+    # And the proof VM has to be able to hold the biggest container the rig will boot in it.
+    biggest = max(nodes.SERVER_TYPES[t].memory for t in set(nodes.NODE_TYPES.values()))
+    limit_mb = int(biggest.rstrip("gG")) * 1024
+    assert int(render_quadlet.pin("MEM_MB_PROVE")) > limit_mb, (
+        f"MEM_MB_PROVE={render_quadlet.pin('MEM_MB_PROVE')} cannot hold the {biggest} container "
+        f"the rig boots for the largest server type"
+    )
+
+
 def test_every_node_has_a_vmid_and_an_ip_pin():
     missing = [
         f"{prefix}_{name.upper()}"
@@ -100,11 +118,11 @@ def test_every_node_has_a_vmid_and_an_ip_pin():
 
 
 def test_the_pins_that_name_a_node_name_a_real_one():
-    for key in ("CANARY_NODE", "PROXY_TRY"):
+    for key in ("PROXY_TRY",):
         value = render_quadlet.pin(key)
         assert value in nodes.NODE_TYPES, (
-            f"{key}={value} is not a fleet node ({', '.join(nodes.node_names())}) — a stale canary"
-            " name leaves every node on the promoted channel, green"
+            f"{key}={value} is not a fleet node ({', '.join(nodes.node_names())}) — a stale name here"
+            " sends every player to a server that does not exist"
         )
     stray = [n for n in render_quadlet.pin("PROXY_NODES").split() if n not in nodes.NODE_TYPES]
     assert not stray, f"PROXY_NODES names no such node: {stray}"

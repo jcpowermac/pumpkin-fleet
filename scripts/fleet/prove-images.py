@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Boot and confirm every game server image the fleet runs, on one node, one at a time.
 
-Why this exists: the canary is a *node*, so the pre-promotion channel only ever exercised the one
-server that node ran, and every other server reached `stable` unproven. This proves them all, from
-one machine. For each server image: boot it, confirm a real Minecraft status ping answers, stop it
+Why this exists: every game server used to reach `stable` having been exercised only by whichever
+node happened to be the canary — one server of four. This proves them all, from one machine, and the
+machine is a throwaway: `scripts/fleet/45-prove-release.sh` builds it, runs this against it, and
+destroys it. For each server image: boot it, confirm a real Minecraft status ping answers, stop it
 cleanly, next. Only one can run at a time — the servers use `Network=host` and all bind the backend
 port — so the cycle is start, confirm, stop, and that order is not a style choice.
 
@@ -14,16 +15,23 @@ quadlet unit, the zvol mount and podman auto-update — those are per-node, prov
 node. `--memory` and `JAVA_MEMORY` come from the same table the deploy uses, so a limit this node
 cannot hold fails here instead of at 3am.
 
-The container is a throwaway with its own volume, and the node's own server is stopped for the
-duration and restored on the way out: two servers inside one 4 GB VM fail for memory, and that
-would read as a broken image. It refuses outright if anyone is playing. The volume is reused, so a
-second run proves boot *on an existing world*, which is what promoting an image does to a node; to
-start over, `podman volume rm prove-<image>` on the node. The stopped container is left behind on
-purpose — `podman logs prove-<image>` is the first thing you want after a failure.
+The container is a throwaway with its own volume. On a *fleet* node (`--node knighted`) that node's
+own server is stopped for the duration and restored on the way out — two servers inside one 4 GB VM
+fail for memory, and that would read as a broken image — and the run refuses outright if anyone is
+playing. On the proof VM there is no fleet unit to stop, and that is the point. The volume is reused,
+so a second run proves boot *on an existing world*, which is what promoting an image does to a node;
+to start over, `podman volume rm prove-<image>` on the machine. The stopped container is left behind
+on purpose — `podman logs prove-<image>` is the first thing you want after a failure.
 
-Usage (from the laptop, against CANARY_NODE unless --node names another):
+`mc-ping.py` is pushed to the machine rather than assumed installed, so this works on a VM that has
+never seen a deploy.
+
+Usage (from the laptop; normally called by scripts/fleet/45-prove-release.sh):
 
     python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]
+
+`--node` names the machine to prove on: `prove` (the default, `IP_PROVE` — the throwaway VM, which
+`45-prove-release.sh` creates), or any fleet node as an escape hatch.
 """
 import argparse
 import json
@@ -38,7 +46,7 @@ sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import nodes  # noqa: E402
 import render_quadlet  # noqa: E402
 
-MC_PING = "/usr/local/lib/fleet/mc-ping.py"
+MC_PING = "/var/tmp/fleet-mc-ping.py"
 POLL_SECONDS = 5
 # One ceiling for every type. It is generous on purpose: the first boot of a server generates a
 # world, and NeoForge loads hundreds of mods. A type that needs more gets its own number, not a
@@ -60,7 +68,18 @@ def game_servers(manifest: list[dict]) -> list[dict]:
 
 
 def ssh(host: str, command: str) -> list[str]:
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", f"core@{host}", command]
+    # accept-new, not the default: the proof VM is created moments before this runs, so its host key is
+    # unknown, and a BatchMode ssh that must ask simply fails (`Host key verification failed`) and reads
+    # like a dead server. 45-prove-release.sh rotates that IP's key between runs, so a *changed* key for
+    # a known proof VM cannot hide an impostor either.
+    return [
+        "ssh",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+        "-o", "StrictHostKeyChecking=accept-new",
+        f"core@{host}",
+        command,
+    ]
 
 
 def _run(run, host: str, command: str) -> subprocess.CompletedProcess:
@@ -69,6 +88,16 @@ def _run(run, host: str, command: str) -> subprocess.CompletedProcess:
 
 def _ping_command() -> str:
     return f"python3 {MC_PING} 127.0.0.1 {render_quadlet.pin('BACKEND_PORT')}"
+
+
+def install_ping(host: str, run) -> bool:
+    """Put the status prober on the machine. The proof VM has never been deployed to, so there is no
+    `/usr/local/lib/fleet` there; the laptop holds the only copy that matters."""
+    local = REPO / "scripts" / "mc-ping.py"
+    pushed = run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                  "-o", "StrictHostKeyChecking=accept-new",
+                  str(local), f"core@{host}:{MC_PING}"], capture_output=True, text=True)
+    return pushed.returncode == 0
 
 
 def _payload(stdout: str) -> dict | None:
@@ -153,19 +182,30 @@ def prove(image: str, channel: str, host: str, run, log, limits: nodes.ServerTyp
     return True, f"{reference}: answered in {waited}s, {describe(payload)}, stopped clean"
 
 
+def _ip_pins() -> list[str]:
+    """The `IP_*` keys of configs/pins.env, for an error message that names the real choices."""
+    return [line.split("=", 1)[0].strip()
+            for line in (REPO / "configs" / "pins.env").read_text().splitlines()
+            if line.strip().startswith("IP_") and "=" in line]
+
+
 def main(argv: list[str] | None = None, run=subprocess.run, log=print, sleep=time.sleep) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--channel", default=None, help="image tag to prove (default: the canary channel)")
-    parser.add_argument("--node", default=None, help="node to prove on (default: CANARY_NODE)")
+    parser.add_argument("--channel", default=None,
+                        help="image tag to prove (default: PROVE_CHANNEL, the unreleased one)")
+    parser.add_argument("--node", default="prove",
+                        help="machine to prove on: prove (default, the throwaway VM) or a fleet node")
     parser.add_argument("--dry-run", action="store_true", help="print what would run, touch nothing")
     args = parser.parse_args(argv)
 
-    node = args.node or render_quadlet.pin("CANARY_NODE")
-    if node not in nodes.NODE_TYPES:
-        log(f"{node} is not a fleet node (this fleet: {', '.join(nodes.node_names())})")
+    node = args.node
+    try:
+        host = render_quadlet.pin(f"IP_{node.upper()}")
+    except KeyError:
+        names = [key.split("_", 1)[1].lower() for key in _ip_pins()]
+        log(f"IP_{node.upper()} is not in configs/pins.env — proof machines: {', '.join(names)}")
         return 2
-    host = render_quadlet.pin(f"IP_{node.upper()}")
-    channel = args.channel or render_quadlet.pin("FLEET_CHANNEL_CANARY")
+    channel = args.channel or render_quadlet.pin("PROVE_CHANNEL")
     manifest = json.loads((REPO / "containers" / "images.json").read_text())
     servers = game_servers(manifest)
     images = [entry["name"] for entry in servers]
@@ -174,15 +214,20 @@ def main(argv: list[str] | None = None, run=subprocess.run, log=print, sleep=tim
     limits = {entry["name"]: nodes.limits_for_type(entry["type"]) for entry in servers}
 
     if args.dry_run:
-        log(f"would prove on {node} ({host}): {', '.join(images)} at {channel}")
+        unit = f"{node}.service" if node in nodes.NODE_TYPES else "no fleet unit"
+        log(f"would prove on {node} ({host}): {', '.join(images)} at {channel} ({unit})")
         for image in images:
             log(
-                f"  stop {node}.service, then podman run -d --name prove-{image} --network host "
+                f"  podman run -d --name prove-{image} --network host "
                 f"--memory {limits[image].memory} -e JAVA_MEMORY={limits[image].java_memory} "
                 f"-v prove-{image}:/data:Z {nodes.REGISTRY}/{image}:{channel}; "
                 f"poll mc-ping; podman stop -t 60 prove-{image}"
             )
         return 0
+
+    if not install_ping(host, run):
+        log(f"could not copy scripts/mc-ping.py to {host} — nothing can be confirmed without it")
+        return 2
 
     online = players_online(host, run)
     if online:
@@ -190,16 +235,20 @@ def main(argv: list[str] | None = None, run=subprocess.run, log=print, sleep=tim
             " when the server is empty, or --node another one.")
         return 1
 
-    log(f"proving {len(images)} game images on {node} ({host}) at {channel}; {node}.service is"
-        " stopped for the run and restored at the end")
+    # Only a fleet node has a server of its own to make room for; the proof VM has nothing running,
+    # which is why the proof belongs there.
+    fleet = node in nodes.NODE_TYPES
+    log(f"proving {len(images)} game images on {node} ({host}) at {channel}"
+        + (f"; {node}.service is stopped for the run and restored at the end" if fleet else ""))
     results = []
     stopped = False
     try:
-        stop = _run(run, host, f"systemctl --user stop {node}.service")
-        if stop.returncode != 0:
-            log(f"could not stop {node}.service: {(stop.stderr or stop.stdout).strip()[:200]}")
-            return 1
-        stopped = True
+        if fleet:
+            stop = _run(run, host, f"systemctl --user stop {node}.service")
+            if stop.returncode != 0:
+                log(f"could not stop {node}.service: {(stop.stderr or stop.stdout).strip()[:200]}")
+                return 1
+            stopped = True
         for image in images:
             passed, note = prove(image, channel, host, run, log, limits[image], sleep=sleep)
             log(f"{'ok  ' if passed else 'FAIL'} {note}")

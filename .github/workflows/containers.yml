@@ -13,17 +13,19 @@ name: containers
 #   * scripts/ci_gate.py rejects any change that would publish different bytes under a
 #     version tag ghcr.io already has, and picks the matrix: an image whose entry did
 #     not change is skipped, so its tag is never rebuilt with a new digest.
-#   * A merge builds <image>:<version> and <image>:stable-next. Only the canary node
-#     follows stable-next; a human then dispatches with that digest, and scripts/promote.sh
-#     moves <image>:stable to it. stable/stable-next are the only moving tags.
+#   * A merge builds <image>:<version> and <image>:stable-next. **No node runs stable-next**: it is
+#     the channel scripts/fleet/45-prove-release.sh proves an unreleased build on, in a VM it deletes
+#     afterwards. A human then dispatches with that digest and scripts/promote.sh moves
+#     <image>:stable to it, which is the only way a new build reaches a player. stable/stable-next are
+#     the only moving tags.
 #
 # workflow_dispatch is the human lever, and the digest input decides which job runs:
 #   * image only  -> force that image into the matrix even though its entry did not change.
 #     This is what rebuilds after a Dockerfile-only fix. It does re-publish that image's
 #     version tag with a new digest: that is the point, and it is a human decision.
 #   * image + digest -> promote only, no build. `target_tag` (default stable) names the channel
-#     tag to move, so a rejected canary is rolled back by repointing stable-next rather than by
-#     hand. The digest must match one of the image's
+#     tag to move, so a bad release is rolled back by repointing stable-next rather than by hand.
+#     The digest must match one of the image's
 #     published tags, so naming an older version tag's digest is the rollback the design needs
 #     — and rollback is promote-only: a merged revert would re-publish that revision, so ci_gate
 #     rejects it. Naming the version tag's own digest seeds a channel for an image whose entry
@@ -70,7 +72,7 @@ on:
         required: false
         type: string
       target_tag:
-        description: channel tag to move — stable for the fleet, stable-next to roll a rejected canary back without a laptop
+        description: channel tag to move — stable for the fleet, stable-next to point a bad release away from the proof VM without a laptop
         required: false
         type: string
         default: stable
@@ -136,8 +138,8 @@ jobs:
   build:
     needs: [tests, matrix]
     # A dispatch with a digest is a promote run: rebuilding here would re-push the version tag
-    # the merge already published with a new revision label, and move stable-next onto bytes
-    # nobody reviewed. An image-only dispatch (no digest) is still the force-rebuild lever.
+    # the merge already published with a new revision label, and move stable-next onto bytes nobody
+    # has proven on a machine. An image-only dispatch (no digest) is still the force-rebuild lever.
     # An empty matrix is not a passing build either: a change that touches no image entry
     # (a tests-only PR) legitimately builds nothing, and GitHub otherwise fails the run for a
     # job with no variants.
@@ -194,8 +196,8 @@ jobs:
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           # No `latest` tag on purpose: the version tag is what gets audited, and it is
-          # never re-pushed. stable-next is the canary channel for this same build; only a
-          # promote dispatch moves stable, which is what a deploy follows.
+          # never re-pushed. stable-next is this build's proof channel — nothing deploys it; only a
+          # promote dispatch moves stable, which is the tag every node follows.
           tags: |
             ${{ needs.matrix.outputs.prefix }}/${{ matrix.image.name }}:${{ matrix.image.version }}
             ${{ needs.matrix.outputs.prefix }}/${{ matrix.image.name }}:stable-next
@@ -206,8 +208,8 @@ jobs:
 
   # stable is the tag every node pulls, and it moves only here. The dispatcher names a digest;
   # scripts/promote.sh accepts it only if it is the digest ghcr.io already serves for a tag CI
-  # published of that image — stable-next for a forward promote, an older version tag for the
-  # rollback a rejected canary needs (spec §1). Rollback is promote-only; the gate is what stops
+  # published of that image — stable-next for a forward promote (proven by 45-prove-release.sh first),
+  # an older version tag for a rollback (spec §1). Rollback is promote-only; the gate is what stops
   # a merged revert from re-publishing that revision. A digest matching none of them aborts.
   promote:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.digest != ''

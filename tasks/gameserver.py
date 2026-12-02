@@ -3,7 +3,8 @@
 The unit is the desired state and podman is the reconciler: `AutoUpdate=registry` makes
 podman's own timer converge the node on whatever the channel tag points at, so a new
 image arrives without an ssh session. Channels and the reboot window come from
-configs/pins.env; the canary node (by name) follows the pre-promotion channel. Data dir
+configs/pins.env; every node follows the promoted channel, because an unreleased build is proven on
+a throwaway VM (`scripts/fleet/45-prove-release.sh`) and not on a node. Data dir
 is bind-mounted at /data and lives on the host-owned zvol (scsi1), so it survives both an
 OS rebase and a destroy/recreate of the VM.
 
@@ -80,7 +81,7 @@ if node in proxy.proxy_nodes():
         ) from None
     env = [("VELOCITY_SECRET", secret), ("PROXY_ONLINE_MODE", proxy.proxy_online_mode())]
 image = f"{REGISTRY}/{image_name}"
-channel = render_quadlet.channel_for(node)
+channel = render_quadlet.fleet_channel()
 ip = host.data.ssh_hostname
 # Canonical (SRV_ROOT), because the .mount unit below names it in Where= and systemd refuses a
 # mount point that resolves through a symlink — which is what /srv is on uCore.

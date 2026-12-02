@@ -170,7 +170,7 @@ esac
 case "$log" in *"pumpkin-os@sha256:$A"*) ;; (*) fail "OS promote retagged the wrong digest: $log" ;; esac
 
 run_os "$B"   # digest :latest carries: the forward promote
-[ "$code" -eq 0 ] || fail "the canary digest was refused: $out"
+[ "$code" -eq 0 ] || fail "the digest :latest carries was refused: $out"
 
 run_os "$C"   # published under no tag of either package
 [ "$code" -ne 0 ] || fail "an unpublished digest was accepted for the OS channel: $out"

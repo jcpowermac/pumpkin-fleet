@@ -37,9 +37,9 @@ def deploy_ops(node: str = "velocity", channel: str | None = None) -> list[tuple
     """The operations tasks/proxy.py emits, with pyinfra stubbed. `channel` overrides the
     channel pin, to prove the unit follows a channel tag and never `latest`."""
     ops: list[tuple[str, dict]] = []
-    real_channel = render_quadlet.channel_for
+    real_channel = render_quadlet.fleet_channel
     if channel is not None:
-        render_quadlet.channel_for = lambda node: channel
+        render_quadlet.fleet_channel = lambda: channel
 
     pyinfra = types.ModuleType("pyinfra")
     pyinfra.host = types.SimpleNamespace(
@@ -70,7 +70,7 @@ def deploy_ops(node: str = "velocity", channel: str | None = None) -> list[tuple
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = module
-        render_quadlet.channel_for = real_channel
+        render_quadlet.fleet_channel = real_channel
     return ops
 
 
@@ -115,7 +115,9 @@ def test_unit_follows_the_proxy_channel_and_carries_the_topology(ops):
     assert f"Volume={proxy_lib.PROXY_DATA_DIR}:/data:Z" in text
 
 
-def test_the_canary_channel_reaches_the_proxy_too(ops):
+def test_the_channel_pin_is_what_the_proxy_unit_follows(ops):
+    """The unit is rendered from the pin, not from a literal: prove the plumbing by moving the pin."""
+    assert "velocity:stable" in pushed(ops, "velocity.container")
     assert "velocity:stable-next" in pushed(deploy_ops(channel="stable-next"), "velocity.container")
 
 

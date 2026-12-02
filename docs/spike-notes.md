@@ -352,9 +352,11 @@ sudo rpm-ostree rebase --bypass-driver \
 sudo systemctl reboot
 ```
 
-`:stable` is the tag the production nodes follow (`OS_TAG` in `configs/pins.env`); `:latest` is
-the canary's channel (`OS_TAG_CANARY`, node 202 only) and a hand-rebase onto it puts a production
-node on the daily unreviewed build.
+`:stable` is the tag the production nodes follow (`OS_TAG` in `configs/pins.env`); `:latest` was
+the canary's channel (`OS_TAG_CANARY`, node 202 only) and a hand-rebase onto it put a production node
+on the daily unreviewed build. **Since 2026-12-02 nothing follows `:latest` at all** — the canary node
+was removed, and an unreleased build (OS or server) is proven on a throwaway VM that gets destroyed
+(`scripts/fleet/45-prove-release.sh`, operations.md §5.5).
 
 **`rpm-ostree` no-ops when the ref string is unchanged** (`error: Old and new refs are
 equal`). To pick up a new build of the same tag, rebase by digest:

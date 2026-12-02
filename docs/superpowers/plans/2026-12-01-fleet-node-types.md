@@ -189,3 +189,54 @@ Left undone deliberately: no plugin bump PR (the resolver still reports `fabric-
 0.168.0+26.3` for both Fabric servers, and `opanel` has no 26.3 build for Paper or Fabric upstream, so
 those pins will read as stale until it does); no NAT, no whitelist, no world backups — the edge list in
 `docs/edge-handoff.md` is unchanged and still says nothing is reachable from outside.
+
+## Task 7: delete the canary (operator decision, 2026-12-02)
+
+*"I don't want a minecraft server that is production to run a canary… when a new container is to be
+released it should be tested on a temporary machine, cycled between the server types, then deleted."*
+
+- [x] `CANARY_NODE`, `OS_TAG_CANARY`, `FLEET_CHANNEL_CANARY` deleted from `configs/pins.env`;
+      `PROVE_CHANNEL=stable-next`, `VMID_PROVE=191`, `IP_PROVE=10.10.10.98`, `MEM_MB_PROVE=8192` added.
+      Verified free on pve3 before pinning (`qm status 191` absent, `.98` answers to nothing).
+- [x] `render_quadlet.channel_for(node)` → `fleet_channel()`: one channel for every node, so there is
+      no code path left that can put a production node on an unreleased build.
+- [x] `20-create-nodes.sh` creates every node on `OS_TAG`; its `CANARY_NODE` cross-check is gone and
+      `--only prove` is refused instead (the proof VM must not become a node with a zvol).
+- [x] `scripts/fleet/45-prove-release.sh`: create → prove every server → destroy, with the destroy in an
+      `EXIT` trap, a `fleet-prove` description marker, a fleet-VMID collision guard, and a free-memory
+      guard. Tests in `tests/test_fleet_scripts.py` run it against a pve3 made of shell scripts, and
+      cover all three of: refuse an unmarked VM, reuse a marked one and destroy it after a failed proof,
+      create-then-destroy a fresh one.
+- [x] `prove-images.py` defaults to the proof VM, skips the service stop there (there is no unit), still
+      stops-and-restores a fleet node when pointed at one, and copies `mc-ping.py` over instead of
+      assuming `/usr/local/lib/fleet` exists on a machine that never saw a deploy.
+- [x] Live: `knighted` converged to `knighted:stable` (verify `ok`, ping `Paper 26.3`) and rebased from
+      `pumpkin-os:latest` to `pumpkin-os:stable`; the container came back after the reboot on its own.
+- [x] Docs: operations.md §3 (release flow), §4.2–4.3 (state graphs), §5.5 ("Prove, then promote"),
+      §5.13, §6, §7, §9; containers/README.md steps 3 and the tag rules; AGENTS.md; edge-handoff;
+      spike-notes §14 corrected (`:latest` follows nothing now).
+
+### What the first real runs taught (2026-12-02, three attempts)
+
+1. **A killed run still destroys the machine.** Attempt one was `kill`ed while polling; its `EXIT` trap
+   fired minutes later and deleted VM 191 — after attempt two had *reused* it, so the rig lost its host
+   mid-run and read as unreachable servers. Two fixes: `trap 'exit 143' TERM` / `INT` (bash does not run
+   an `EXIT` trap on a signal it has no handler for), and a per-VM lock so a second run is refused instead
+   of starting under a live one. The lock is `mkdir` + a pidfile, not `flock`: this runs from a laptop
+   without `flock(1)`.
+2. **`--keep` became the only way a proof VM survives.** The first cleanup destroyed only a VM the run
+   created, which leaked a reused VM forever — and "created → cycled → **deleted**" is the requirement, so
+   destruction is now the default for created *and* reused, with an `ours` flag set only after the
+   `fleet-prove` marker check passes (the refuse path must never fall through to `qm destroy`).
+3. **The promote digest is the registry's, not podman's.** `podman image inspect --format
+   {{.ImageDigest}}` is not even a valid image field (it errors), and `{{.Digest}}` is the *amd64 manifest*
+   inside the index, which `promote.sh` refuses because it compares against a tag's
+   `Docker-Content-Digest`. The script now HEADs `:<channel>` on ghcr itself. Measured: for all four
+   servers the printed digest equals the registry value checked independently from the laptop.
+4. **A fresh VM's host key is unknown, and a rebuilt VM's key is *changed*.** BatchMode ssh fails on both;
+   the poll and the rig now use `StrictHostKeyChecking=accept-new`, and the script runs
+   `ssh-keygen -R "$IP_PROVE"` first so the second run at the same IP is not blocked by the first's key.
+5. **Measured cost: 4 minutes**, not the 10 I budgeted — 10 GiB qcow2 import, 148 s first boot (Ignition
+   rebase + reboot), four servers proved one at a time, then the delete.
+   `ok knighted / neoforge / lobby / survival … answered in 15-20s, stopped clean`, `all proven: knighted,
+   neoforge, lobby, survival`, `191 destroyed`, `qm status 191` → *does not exist*.

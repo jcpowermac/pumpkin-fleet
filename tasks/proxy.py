@@ -52,7 +52,7 @@ def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
 
 node = host.name
 image = f"{REGISTRY}/{IMAGE_NAME}"
-channel = render_quadlet.channel_for(node)
+channel = render_quadlet.fleet_channel()
 ip = host.data.ssh_hostname
 port = render_quadlet.pin("PROXY_PORT")
 data_dir = proxy.PROXY_DATA_DIR

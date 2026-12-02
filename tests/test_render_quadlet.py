@@ -34,7 +34,7 @@ def test_unit_carries_image_channel_and_volume():
     assert "ContainerName=lobby" in text
 
 
-def test_unit_canary_uses_stable_next():
+def test_the_image_tag_is_the_channel_the_task_was_given():
     assert f"Image={IMAGE}:stable-next" in unit("stable-next")
     assert f"\nImage={IMAGE}:stable\n" not in unit("stable-next")
 
@@ -52,7 +52,8 @@ def test_unit_opts_into_registry_auto_update():
 
 
 def test_unit_never_names_latest():
-    """No server channel is `latest`; the canary is a real tag so a rollback is a repoint."""
+    """No server channel is `latest`: a rollback has to be a repoint of a named tag, and `latest`
+    cannot be repointed."""
     for channel in ("stable", "stable-next"):
         assert ":latest" not in unit(channel)
 
@@ -298,9 +299,14 @@ def test_verify_timer_rechecks_regularly_and_after_boot():
     assert "ExecStart" not in timer
 
 
-def test_canary_is_chosen_by_node_name_and_nothing_else():
-    """This is the only thing that puts a node on the pre-promotion tag."""
-    assert render_quadlet.channel_for("knighted") == "stable-next"
-    assert render_quadlet.channel_for("lobby") == "stable"
-    assert render_quadlet.channel_for("survival") == "stable"
-    assert render_quadlet.channel_for("neoforge") == "stable"
+def test_no_node_follows_the_unreleased_channel():
+    """The fleet had a canary node — a production VM running the unreleased build of one server out of
+    four — and it is gone: it put unproven bytes in front of players and proved nothing about the
+    other three. Every node now renders the promoted channel, and the unreleased tag exists only for
+    the throwaway proof VM (`45-prove-release.sh`) to be deleted with."""
+    assert render_quadlet.fleet_channel() == render_quadlet.pin("FLEET_CHANNEL") == "stable"
+    assert render_quadlet.pin("PROVE_CHANNEL") == "stable-next"
+    assert render_quadlet.fleet_channel() != render_quadlet.pin("PROVE_CHANNEL")
+    pins = render_quadlet.PINS.read_text()
+    for retired in ("CANARY_NODE", "OS_TAG_CANARY", "FLEET_CHANNEL_CANARY"):
+        assert retired not in pins, f"{retired} came back; nothing in the fleet may follow a channel"

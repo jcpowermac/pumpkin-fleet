@@ -22,7 +22,7 @@ and plans this repo implements.
 | VMID | Name | IP | Workload | Server type | Image channel |
 |---|---|---|---|---|---|
 | 201 | `lobby` | 10.10.10.54 | Fabric + OPanel, 3 g / 2 G — the server a player lands on (`PROXY_TRY`) | `fabric` | `stable` |
-| 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` (`stable` seeded too) |
+| 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap | `papermc` | `stable` |
 | 203 | `survival` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
 | 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G heap, **8 GB VM** (`MEM_MB_NEOFORGE`) | `neoforge` | `stable` |
 | 205 | `velocity` | 10.10.10.52 | proxy, 2 g container / 1 G heap — `scripts/fleet/30-create-proxy.sh` creates it, `tasks/proxy.py` deploys it, **no data zvol** | `velocity` | `stable` |
@@ -82,7 +82,7 @@ flowchart TB
     subgraph VMS["KVM game VMs — uCore (FCOS/OSTree), immutable OS"]
       direction TB
       V201["201 lobby 10.10.10.54"]
-      V202["202 knighted 10.10.10.55<br/>canary"]
+      V202["202 knighted 10.10.10.55"]
       V203["203 survival 10.10.10.56"]
       V204["204 neoforge 10.10.10.57"]
     end
@@ -148,26 +148,29 @@ flowchart LR
     BOT["bump-plugins.yml (cron, Wed 06:00)<br/>opens the bump PR, gates itself"]
   end
   subgraph REG["ghcr.io"]
-    SN[":stable-next canary"]
+    SN[":stable-next unreleased"]
     ST[":stable fleet"]
     VS[":VERSION-pN immutable"]
   end
-  subgraph NODES["nodes"]
-    N202["202 follows stable-next"]
-    N201["201 203 204 follow stable"]
+  subgraph PROOF["throwaway VM (191)"]
+    PV["45-prove-release.sh: create, boot every server image in it,<br/>status-ping each, destroy it"]
+  end
+  subgraph NODES["nodes — every one on stable"]
+    N201["201 202 203 204 205"]
   end
   M --> R --> M
   M --> G --> B --> VS --> SN
   BOT --> M
-  SN -."human joins 10.10.10.55:25565, checks the server".-> P
+  SN --> PV
+  PV -."the digests it proved -> promote dispatch".-> P
   P --> ST
-  SN -."podman-auto-update.timer".-> N202
   ST -."podman-auto-update.timer".-> N201
 ```
 
-The OS image has the same shape: BlueBuild (os.yml, daily) publishes `pumpkin-os:latest`,
-which is the **OS canary channel**; only 202 follows it. `pumpkin-os:stable` moves when a human
-dispatches os.yml with the digest, and the other nodes rebase onto `:stable`.
+No node pulls `:stable-next`: it exists so a build can be proven without putting a player in front of
+it. The OS image has the same shape — BlueBuild (os.yml, daily) publishes `pumpkin-os:latest` and
+**nothing follows it**; `pumpkin-os:stable` moves when a human dispatches os.yml with the digest, and
+the nodes rebase onto `:stable`.
 
 ---
 
@@ -180,7 +183,7 @@ stateDiagram-v2
   [*] --> Absent
   Absent --> Created: 20-create-nodes.sh (import qcow2, own Ignition)
   Created --> FirstBoot: static IP, uCore rebase, reboot
-  FirstBoot --> Pinned: rebase to pumpkin-os:stable (or :latest for 202)
+  FirstBoot --> Pinned: rebase to pumpkin-os:stable
   Pinned --> Deployed: pyinfra tasks/gameserver.py
   Deployed --> Refused: no FLEET_DATA_DEV, or data present but not mounted
   Refused --> Deployed: set the pin / run 25-migrate-data.sh
@@ -202,23 +205,26 @@ stateDiagram-v2
   Resolved --> PR: bump bot or a human commit
   PR --> Built: ci_gate passes -> image VERSION-pN, plugins baked in the plugins stage with sha256sum -c
   PR --> Rejected: gate refuses a re-pushed version tag or a dropped -pN
-  Built --> Canary: 202 converges on stable-next, verify-plugins says ok
-  Canary --> Promoted: promote dispatch with that digest -> stable
-  Canary --> Abandoned: never promoted, stable never moved
+  Built --> Proven: 45-prove-release.sh boots it in a throwaway VM with the other three, then deletes it
+  Proven --> Promoted: promote dispatch with that digest -> stable
+  Proven --> Abandoned: never promoted, stable never moved
   Promoted --> Fleet: that one server's node converges on stable (channels are per server)
   Promoted --> RolledBack: promote an older published digest
 ```
 
-`stale: true` / `note:` on a plugin mean *the pin did not move* — the resolver clears them when
-it resolves a newer compatible artifact.
+`stale: true` / `note:` on a plugin mean *the pin did not move* — the resolver clears them when it
+resolves a newer compatible artifact. Only hangar and modrinth pins get them now: for a GitHub release
+the Minecraft version in an artifact name is the **minimum** game version it runs on (OPanel's release
+page says so), so `opanel-fabric-26.1-…jar` on a 26.3 server is compatibility, not staleness, and a
+release whose every jar demands a newer game is a refusal instead of a flagged pin.
 
 ### 4.3 Promote and roll back (the only two ways a channel moves)
 
 ```mermaid
 stateDiagram-v2
   [*] --> Published: merge built <server>:VERSION-pN and moved its stable-next
-  Published --> Judged: human joins the canary, checks the server
-  Judged --> Promote: gh workflow run containers.yml -f image=<server> -f digest=sha256:...
+  Published --> Proven: 45-prove-release.sh cycles every server through a VM it then deletes
+  Proven --> Promote: gh workflow run containers.yml -f image=<server> -f digest=sha256:...
   Promote --> Stable: promote.sh found that digest under a published tag, retagged stable to it
   Promote --> Refused: digest matches no published tag of that server
   Stable --> RolledBack: same dispatch with an older version tag's digest
@@ -232,8 +238,8 @@ re-push that tag with new bytes, so `ci_gate.py` refuses it: revert forward as a
 promote the old digest.
 
 A promote moves **one server's** channel. `knighted:stable` moving does not touch `lobby`,
-`survival` or `neoforge`, so a fleet-wide plugin bump is one dispatch per server — after
-§5.13 has proved the servers the canary does not run.
+`survival` or `neoforge`, so a fleet-wide plugin bump is one dispatch per server — after §5.13 has
+proved each of them on real hardware.
 
 ### 4.4 OS updates and the reboot gate
 
@@ -370,22 +376,46 @@ Fails the run if any node's verdict is not `ok`, or if the node's expected-jar f
 matches `containers/images.json` (which `podman-auto-update.timer` can move long after a
 deploy). On the node itself: `cat /run/fleet-verify.status`, `systemctl status fleet-verify.service`.
 
-### 5.5 Promote: canary -> fleet
+### 5.5 Prove, then promote
 
-Promote the **canary's own server** once you have joined it, and prove the *other* servers first
-(§5.13): a channel move for `lobby`, `survival` or `neoforge` is otherwise a promotion nothing has
-run. One dispatch per server — channels are per server.
+Nothing reaches a node without a proof run first, and the proof does not happen on a node. One script,
+one throwaway VM, every game server image in it:
 
 ```bash
-# 1. join the canary while it is on stable-next:  10.10.10.55:25565
-# 2. take the digest 202 actually runs:
-ssh core@10.10.10.55 "podman inspect --format '{{.ImageDigest}}' knighted"
-# 3. move stable to it (registry-side retag, no rebuild):
+scripts/fleet/45-prove-release.sh        # create 191 → boot every server at :stable-next, one at a
+                                         # time, status-ping each, stop each → destroy 191
+```
+
+It prints a ready `promote` dispatch per server, with **the digest ghcr serves for `:<channel>`** — ask
+the registry, not the machine that ran it: `podman image inspect --format '{{.Digest}}'` returns the
+amd64 manifest *inside* the multi-arch index, and `promote.sh` accepts only a `Docker-Content-Digest` it
+can find on one of the image's published tags, so the podman number is refused. Channels move one server
+at a time, so a fleet-wide bump is one dispatch per server:
+
+```bash
 gh workflow run containers.yml -f image=knighted -f digest=sha256:<digest>
 # ... and once each for the servers you proved: image=lobby, image=survival, image=neoforge
 ```
 
-Same shape for the OS: `gh workflow run os.yml -f digest=sha256:<latest's digest>`.
+Same shape for the OS: `gh workflow run os.yml -f digest=sha256:<latest's digest>` — and since nothing
+follows `:latest`, that dispatch is the only way an OS build reaches the fleet.
+
+**What the proof VM is.** `VMID_PROVE` (191) at `MEM_MB_PROVE` (8192 MB — the biggest server type's
+container fits with headroom), built from the same qcow2 and Ignition as a node, and deliberately **no
+scsi1, no zvol, no data dir**: it has nothing to lose, which is what makes destroying it unconditional
+and safe. It is deleted on the way out **whether this run created it or found it waiting** — the destroy
+sits in an `EXIT` trap with `INT`/`TERM` handlers, so Ctrl-C still deletes it and a proof that fails
+halfway still ends in a removed machine. `--keep` is the only thing that leaves one up, and it is what
+makes the next run cheap: a first boot rebases onto the OS tag, 2½ minutes on a warm pve3 and far more
+on a cold ghcr cache. `--recreate` pays that cost on purpose; `--channel stable` re-proves the promoted
+set (after a rollback, or to check the fleet on demand). A reused VM is re-polled for the deployment the
+template asks for, so no run proves images on an OS it did not ask about.
+
+Four refusals protect the fleet: a `VMID_PROVE` that names a fleet VM; a VM at that ID whose
+`description:` is not `fleet-prove` (that marker is the only thing between a mistyped pin and
+`qm destroy` of a production node); a pve3 without room for another 8 GB guest; and a second concurrent
+run, refused rather than queued — every run destroys the machine, so two runs on one VM makes the
+survivor report the images it was booting as failures.
 
 **Which digest is each channel, actually.** A tag list cannot answer this and neither can a node: `stable`
 is a name someone moved, and the registry keeps old version tags forever (`neoforge:26.3.0.115` and
@@ -418,8 +448,9 @@ Nothing else to do: the node converges on `stable` on its own timer. A digest th
 ghcr already serves for that server is refused by design. Roll back one server, not the fleet: each
 channel moves on its own.
 
-A rejected canary rolls back the same way, on the canary channel instead:
-`-f target_tag=stable-next`. That input is the only supported way to move a channel tag — the
+A release that fails the proof needs no rollback: `stable` never moved. To stop `stable-next` pointing
+at it while you fix things, move that channel instead — `-f target_tag=stable-next`. That input is the
+only supported way to move a channel tag — the
 gate refuses to re-publish reverted content, so without it the lever would be a laptop
 `docker buildx imagetools create` against the registry.
 
@@ -570,36 +601,38 @@ node onto a new `stable`. To land a promotion while you are here:
 
 Then `podman logs --since 5m <node> | grep -i opanel` should show the version you published.
 
-### 5.13 Prove every server (the canary rig)
+### 5.13 The proof rig (what `45-prove-release.sh` runs)
 
-The canary is a node, so `stable-next` only ever exercises the one server that node runs. This is the
-half that covers the others: boot each server image on the canary, confirm a real status ping answers,
-stop it cleanly, next server. The servers share `Network=host` and all bind `25565`, so one at a time
-is not a tuning choice.
+`scripts/fleet/prove-images.py` is the rig: for every game server in `containers/images.json`, boot the
+image, confirm a real status ping answers, stop it cleanly, next. The servers share `Network=host` and
+all bind `25565`, so one at a time is not a tuning choice. The supported way to run it is the wrapper
+(§5.5), which supplies the machine and deletes it afterwards:
 
 ```bash
-python3 scripts/fleet/prove-images.py                      # every server image at stable-next
-python3 scripts/fleet/prove-images.py --channel stable     # after a promote, or on a schedule
-python3 scripts/fleet/prove-images.py --node lobby         # another host, e.g. to debug one server
-python3 scripts/fleet/prove-images.py --dry-run            # what it would run, touching nothing
+scripts/fleet/45-prove-release.sh --channel stable   # prove the promoted set, on a VM that then dies
+python3 scripts/fleet/prove-images.py                # the rig alone, on the proof VM (10.10.10.98)
+python3 scripts/fleet/prove-images.py --node lobby   # ... or on a fleet node, whose server it stops
+python3 scripts/fleet/prove-images.py --dry-run      # what it would run, touching nothing
 ```
 
-It **stops `CANARY_NODE`'s own container** for the run and puts it back on the way out (including
-when an image fails), and it **refuses outright if anyone is playing**. Proof volume per server
-(`prove-<server>`) is reused, so a second run boots *on an existing world* — which is what promoting
-an image does to a node; reset one with `podman volume rm prove-<server>` on the node. The stopped
-container is left behind so `podman logs prove-<image>` is there after a failure. Exit is non-zero if
-any type failed, and each line says what happened.
+On a **fleet node** it stops that node's own container for the run and puts it back on the way out
+(including when an image fails), and **refuses outright if anyone is playing**; on the proof VM there is
+no unit to stop, which is exactly why the proof belongs there. Proof volume per server (`prove-<server>`)
+is reused, so a second run boots *on an existing world* — which is what promoting an image does to a
+node; reset one with `podman volume rm prove-<server>`. The stopped container is left behind so
+`podman logs prove-<image>` is there after a failure. `mc-ping.py` is copied to the machine rather than
+assumed installed, so a VM that never saw a deploy still answers. Exit is non-zero if any server failed,
+and each line says what happened.
 
 What a pass means: the image runs on this architecture, the server starts, its mods/plugins load far
 enough to answer a status query, a world generates, and it shuts down on `SIGTERM` — a server that
 cannot is losing world state on every auto-update. What it does **not** cover: the quadlet unit, the
 zvol mount or `podman-auto-update.timer`; those are per-node, and deploying the node proves them.
-`--memory` and `JAVA_MEMORY` come from the node table, so a limit the hardware cannot hold fails
-here rather than at 3am — which today means `neoforge` (`6g` of container inside a 4 GB VM; see §1).
+`--memory` and `JAVA_MEMORY` come from the node table, so a limit the hardware cannot hold fails here
+rather than at 3am — and `tests/test_node_lists_agree.py` refuses any container limit at or above its
+VM's RAM, which is why `neoforge`'s VM and the proof VM are both 8 GB.
 
-Run it before promoting an image the canary does not run, and after any change to
-`containers/images.json` that touches a base image.
+Run it before promoting, and after any change to `containers/images.json` that touches a base image.
 
 ---
 
@@ -622,7 +655,8 @@ Run it before promoting an image the canary does not run, and after any change t
 | `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`, sha256-verified pinned binary, sshd removed); **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
 | `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, restart-and-verify with rollback (3.8's CLI has no `validate`); the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
-| `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]` | laptop | boots and status-pings every server image on the canary, one at a time (§5.13); **stops that node's server** and refuses if anyone is playing |
+| `scripts/fleet/45-prove-release.sh [--channel TAG] [--recreate] [--keep] [--dry-run]` | laptop | creates the throwaway proof VM (191), cycles every game server image through it, destroys the VM, prints the promote dispatches (§5.5) |
+| `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]` | laptop | the rig itself: boots and status-pings every server image one at a time (§5.13); on a fleet node it **stops that node's server**, restores it, and refuses if anyone is playing |
 | `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, each type's base and container limits, and the image registry (a server's image is named for the node, so it is not in the table) |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
@@ -727,7 +761,10 @@ listeners instead of twenty-two, and every certificate renews without you.
 | Deploying a node whose running container is a different **server type** | `tasks/gameserver.py` | a deploy never bounces a live server; the restart is the operator's, so the deploy says so and names the command |
 | Deploying a proxy whose running container predates the unit it was just given | `tasks/proxy.py` | the topology is read once, at start, and a proxy restart drops every connected player |
 | A `--memory` limit at or above its VM's RAM, or a JVM heap with under a GB of VM headroom | `tests/test_node_lists_agree.py` | the guest OOM killer is not a container limit |
-| Proving images while the canary hosts players | `prove-images.py` | the run stops that node's server; §5.13 |
+| Proving images while a node hosts players | `prove-images.py` | the run stops that node's server; §5.13 |
+| `VMID_PROVE` is a fleet VM, or is a VM it did not create | `45-prove-release.sh` | the script destroys `VMID_PROVE` on the way out; only a `description: fleet-prove` VM is its own; §5.5 |
+| Creating the proof VM when pve3 has less than its RAM + 1 GB free | `45-prove-release.sh` | an 8 GB VM on a tight host OOM-kills the fleet, not the proof |
+| A second `45-prove-release.sh` while one is running | `45-prove-release.sh` | every run destroys the VM, so the loser would report the winner's images as failures; §5.5 |
 | A manifest entry whose `type` is not a game type in `nodes.py` | `prove-images.py` skips it; `tests/test_node_lists_agree.py` refuses it | the rig proves every server, and a server nobody proves is a fleet bug |
 | A manifest entry whose `type` has no `containers/<type>/Dockerfile` | `ci_gate.py` | the build would fail on a path nothing can build from, in a runner log instead of here |
 | Two servers of one base disagreeing about a plugin they both declare, or about their base version | `tests/test_node_lists_agree.py` | the type exists so they cannot drift; duplicated pins are only safe while something checks them |
@@ -757,11 +794,12 @@ listeners instead of twenty-two, and every certificate renews without you.
 - **pumpkin-os** — `recipes/fleet.yml`, built by os.yml: uCore + sssd/oddjob-mkhomedir/python3.
 - **quadlet** — a `.container` unit podman's generator turns into systemd units. Transient:
   `[Install]` + `daemon-reload` + `start`, never `enable`.
-- **channel tag** — `stable` (fleet) or `stable-next` (canary 202). The only moving server tags.
+- **channel tag** — `stable` (what every node runs) or `stable-next` (unreleased; proven on the proof
+  VM, deployed by nothing). The only moving server tags.
 - **`-pN`** — plugin revision suffix on a server version tag. Changing a plugin bumps it; a
   version tag never changes bytes.
-- **canary node** — `CANARY_NODE` in `configs/pins.env` (`knighted`, 202). The only node on the
-  pre-promotion channels, both server and OS.
+- **proof VM** — `VMID_PROVE` (191, `10.10.10.98`), created and destroyed by `45-prove-release.sh`. It
+  runs every unreleased server image once and then dies; no node runs an unreleased channel (OS included).
 - **world disk** — `pool/mcdata/<node>`, a host-owned zvol attached as `scsi1`, mounted at
   `/srv/<node>/data`, bind-mounted to `/data` in the container.
 - **declared set** — `/etc/fleet/expected-plugins.<image>.txt`, the jars this node's image is

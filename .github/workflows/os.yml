@@ -37,8 +37,9 @@ concurrency:
 jobs:
   bluebuild:
     name: Build Custom Image
-    # A dispatch with a digest is a promote run: rebuilding here would re-push :latest under
-    # the canary node and move the digest the promote job is being asked to verify.
+    # A dispatch with a digest is a promote run: rebuilding here would re-push :latest and move the
+    # digest the promote job is being asked to verify. Nothing deploys :latest, so that only matters for
+    # the digest being promoted right now.
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.digest == ''
     runs-on: ubuntu-latest
     permissions:

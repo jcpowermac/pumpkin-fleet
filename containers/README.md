@@ -61,9 +61,10 @@ Why one base, and why this one:
    their installer resolves a whole dependency tree at build time, so those pin versions
    only and a rebuild picks up whatever upstream currently serves for that version.
 3. **No `latest` tag, and exactly two moving ones.** Every image is tagged with an exact
-   version — that is what gets audited. `stable-next` (the canary node) and `stable` (the
-   fleet) are the only moving tags; both are retagged onto a digest CI already published,
-   never rebuilt, and a deploy tracks `stable` and converges on its podman timer.
+   version — that is what gets audited. `stable-next` (unreleased: proven on the throwaway proof VM,
+   deployed by nothing) and `stable` (the fleet) are the only moving tags; both are retagged onto a
+   digest CI already published, never rebuilt, and a deploy tracks `stable` and converges on its
+   podman timer.
 4. **Runs as uid/gid 1000**, non-root, so the bind-mounted dataset is the only thing it
    can write.
 5. **The image owns the plugin names it ships.** `lib/plugin-seed.sh` installs the image's
@@ -177,12 +178,12 @@ Notes:
    alone, refuses a `type` with no `containers/<type>/Dockerfile` to build from, and the matrix is
    only the servers whose entry changed — an untouched server is never rebuilt under its own
    published tag.
-3. Merge. CI builds `pumpkin-fleet/<server>:<version>` and `:stable-next`; the canary node follows
-   `<canary>:stable-next`, then a `workflow_dispatch` naming that digest moves `<server>:stable`,
-   and that server converges on its podman timer. **Channels are per server:** promoting `knighted`
-   moves `knighted:stable` and leaves `lobby`, `survival` and `neoforge` wherever they were, so a
-   fleet-wide server bump is one dispatch per server (and `scripts/fleet/prove-images.py` is how the
-   servers the canary does not run get proven first).
+3. Merge. CI builds `pumpkin-fleet/<server>:<version>` and `:stable-next`. Nothing deploys
+   `:stable-next`: `scripts/fleet/45-prove-release.sh` boots it for **every** game server in a VM it
+   deletes afterwards, and prints the digest to promote. A `workflow_dispatch` naming that digest moves
+   `<server>:stable`, and that server converges on its podman timer. **Channels are per server:**
+   promoting `knighted` moves `knighted:stable` and leaves `lobby`, `survival` and `neoforge` wherever
+   they were, so a fleet-wide server bump is one dispatch per server.
 4. **Rollback is promote-only.** Dispatch again with the older version tag's digest and
    `stable` moves to bytes CI actually published. Never roll back by merging a revert of
    `images.json`: the gate rejects a plugin revision that goes backwards within the same

@@ -1,10 +1,12 @@
-"""`scripts/fleet/prove-images.py` proves a server type on real hardware without owning the node.
+"""`scripts/fleet/prove-images.py` proves the fleet's server images on real hardware.
 
-Everything that matters here is a failure mode of a script that stops a running game server over
-ssh: it must refuse while people are playing, it must put the node's own server back when an image
-fails, it must fail for the right reason (a crashed container, not a timeout), and it must prove
-the limits the fleet actually deploys with rather than lighter ones that always pass. So the node is
-a fake `run` that answers the ssh commands, and the assertions are about which commands it saw.
+It normally runs on the throwaway VM `45-prove-release.sh` creates, which has no server of its own;
+it can also be pointed at a fleet node, which is where the interesting failure modes live. So this
+covers both: it must refuse while people are playing, must put a node's own server back when an image
+fails, must fail for the right reason (a crashed container, not a timeout), must prove the limits the
+fleet actually deploys with rather than lighter ones that always pass, and must not touch a unit that
+only exists on a node. The machine is a fake `run` that answers the ssh commands, and the assertions
+are about which commands it saw.
 """
 import importlib.util
 import json
@@ -31,7 +33,7 @@ IMAGES = json.loads((REPO / "containers" / "images.json").read_text())
 
 
 class Node:
-    """The canary node, as the ssh commands the rig sends would answer.
+    """The machine the rig sshes into, as the commands it sends would answer.
 
     `players` is who is on the node's own server; `answers_poll` after how many polls the status
     ping starts answering (never, for a server that boots but never opens the port); `running`
@@ -40,6 +42,7 @@ class Node:
 
     def __init__(self, *, players=0, answers_poll=1, running=True, final_state="exited", stop_rc=0):
         self.calls: list[str] = []
+        self.argv: list[list[str]] = []
         self.players = players
         self.answers_poll = answers_poll
         self.running = running
@@ -50,6 +53,7 @@ class Node:
     def __call__(self, argv, capture_output=False, text=False):
         remote = argv[-1]
         self.calls.append(remote)
+        self.argv.append(list(argv))
         if "wc -l" in remote:  # one round trip: is the container still up, and what did it say?
             self.polls += 1
             ping = json.dumps(STATUS) if self.polls >= self.answers_poll else ""
@@ -116,9 +120,26 @@ def test_each_server_is_booted_with_the_limits_its_type_deploys_with():
     assert "--memory 3g" in survival and "-e JAVA_MEMORY=2G" in survival, survival
 
 
+def test_the_proof_machine_has_no_server_of_its_own_to_stop():
+    """The default machine is the throwaway proof VM: no quadlet unit, no world, nothing to restore.
+    Stopping `prove.service` would fail the run on a machine that has never seen a deploy."""
+    code, node, out = main()
+    assert code == 0, out
+    assert not any("systemctl --user" in c for c in node.calls), node.calls
+    assert not any("prove.service" in line for line in out), out
+
+
+def test_the_status_prober_is_carried_to_the_machine():
+    """A proof VM has never been deployed to, so `/usr/local/lib/fleet` is not there. A rig that
+    assumes the prober exists cannot tell a broken image from a missing file."""
+    node = Node()
+    main(node=node)
+    assert any(c[0] == "scp" and prove_images.MC_PING in c[-1] for c in node.argv), node.argv
+
+
 def test_a_server_with_players_in_it_is_never_stopped():
     node = Node(players=3)
-    code, node, out = main(node=node)
+    code, node, out = main(["--node", "knighted"], node=node)
     assert code == 1
     assert not node.run_commands(), "the rig booted containers on a node with players in it"
     assert not any("systemctl --user stop" in c for c in node.calls), node.calls
@@ -127,14 +148,14 @@ def test_a_server_with_players_in_it_is_never_stopped():
 
 def test_a_container_that_died_is_a_crash_not_a_timeout_and_the_node_is_put_back():
     node = Node(running=False)
-    code, node, out = main(node=node)
+    code, node, out = main(["--node", "knighted"], node=node)
     assert code == 1
     assert any("left running" in line and "OutOfMemoryError" in line for line in out), out
     assert any("systemctl --user start knighted.service" in c for c in node.calls), node.calls
 
 
 def test_a_server_that_never_answers_is_a_timeout_and_still_puts_the_node_back():
-    code, node, out = main(node=Node(answers_poll=10_000))
+    code, node, out = main(["--node", "knighted"], node=Node(answers_poll=10_000))
     assert code == 1
     assert any("no status ping" in line for line in out), out
     assert any("systemctl --user start knighted.service" in c for c in node.calls)
@@ -157,7 +178,7 @@ def test_a_stop_that_leaves_the_container_up_is_a_failure():
 
 
 def test_a_successful_cycle_stops_every_container_cleanly_and_restores_the_node():
-    code, node, out = main()
+    code, node, out = main(["--node", "knighted"])
     assert code == 0, out
     for image in (e["name"] for e in prove_images.game_servers(IMAGES)):
         assert any(c == f"podman stop -t 60 prove-{image}" for c in node.calls), node.calls
@@ -170,21 +191,30 @@ def test_dry_run_touches_nothing_and_says_what_it_would_do():
     node = Node()
     code, node, out = main(["--dry-run"], node=node)
     assert code == 0 and node.calls == []
-    assert "would prove on knighted (10.10.10.55)" in out[0], out
+    assert "would prove on prove (10.10.10.98)" in out[0], out
+    assert "no fleet unit" in out[0], "the plan has to say there is nothing to stop"
 
 
-def test_the_channel_defaults_to_the_canary_channel_and_can_be_named():
+def test_the_channel_defaults_to_the_unreleased_one_and_can_be_named():
+    default = Node()
+    main(node=default)
+    assert all(":stable-next" in c for c in default.run_commands()), default.run_commands()
+    promoted = Node()
+    main(["--channel", "stable"], node=promoted)
+    assert all(":stable" in c for c in promoted.run_commands()), promoted.run_commands()
+
+
+def test_a_fleet_node_is_still_a_place_to_prove_on_and_its_unit_is_put_back():
+    """The escape hatch the operator uses when the proof VM is not enough: a node, with its own
+    server stopped for the duration and restored at the end."""
     node = Node()
-    main(["--channel", "stable"], node=node)
-    assert all(":stable" in c for c in node.run_commands()), node.run_commands()
-    main(node=Node())
-    node2 = Node()
-    main(["--node", "lobby"], node=node2)
-    assert any("systemctl --user stop lobby.service" in c for c in node2.calls)
+    main(["--node", "lobby"], node=node)
+    assert any("systemctl --user stop lobby.service" in c for c in node.calls), node.calls
+    assert any("systemctl --user start lobby.service" in c for c in node.calls), node.calls
 
 
-def test_a_node_the_fleet_does_not_have_refuses_before_touching_anything():
+def test_a_machine_the_pins_do_not_have_refuses_before_touching_anything():
     node = Node()
     code, node, out = main(["--node", "plugins"], node=node)
     assert code == 2 and node.calls == []
-    assert any("knighted" in line for line in out), out
+    assert any("IP_PLUGINS" in line and "prove" in line for line in out), out

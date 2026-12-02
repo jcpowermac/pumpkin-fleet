@@ -105,21 +105,14 @@ NODES=(
   "${VMID_NEOFORGE}:neoforge:${IP_NEOFORGE}"
 )
 
-# CANARY_NODE is a name matched against this list: a typo or a rename would otherwise leave the
-# canary branch below unreached and all four nodes on the promoted channel, green. Checked before
-# the loop so it fails before any node is destroyed/recreated.
-for entry in "${NODES[@]}"; do
-  IFS=: read -r _ name _ <<<"$entry"
-  [[ "$name" != "$CANARY_NODE" ]] || canary_matched=1
-done
-[[ -n "${canary_matched:-}" ]] \
-  || { echo "CANARY_NODE=$CANARY_NODE matches no node in this list (lobby knighted survival neoforge)" >&2; exit 1; }
+# Every node here is a production node, and every production node is created on the promoted OS tag:
+# the unreleased build is proven on the throwaway VM (45-prove-release.sh), so there is no per-node
+# channel to get wrong here. VMID_PROVE is deliberately absent from this list: 20-create-nodes.sh
+# would treat it as a game node and demand a world zvol for it.
 
-# `--only lobby` rebuilds one node and leaves the others alone. Checked after the CANARY_NODE
-# guard on purpose: that guard reads the whole fleet, so a subset run neither weakens it nor
-# fails for a canary it deliberately did not name. An unknown name is an error and never an
-# empty run — a fleet script that exits 0 having selected nothing is how a node silently never
-# gets rebuilt.
+# `--only lobby` rebuilds one node and leaves the others alone. An unknown name is an error and never
+# an empty run — a fleet script that exits 0 having selected nothing is how a node silently never gets
+# rebuilt.
 if ((${#ONLY[@]})); then
   selected=()
   for want in "${ONLY[@]}"; do
@@ -230,23 +223,20 @@ else
 fi
 mkdir -p build/nodes
 # The snippet dir is spike-era state no tracked step created: on a fresh host every
-# `cicustom` below would point at a file that is not there. After the CANARY_NODE check,
+# `cicustom` below would point at a file that is not there. This runs after the node-name checks,
 # so a typo still fails before anything is written to the host.
 ((RENDER_ONLY)) || ssh "$PVE_HOST" mkdir -p /var/coreos/snippets
 for entry in "${NODES[@]}"; do
   IFS=: read -r vmid name ip <<<"$entry"
-  # The OS channel, per node: the canary node (by name) follows the canary tag BlueBuild
-  # publishes, every other node the promoted one.
-  if [[ "$name" == "$CANARY_NODE" ]]; then os_tag="$OS_TAG_CANARY"; else os_tag="$OS_TAG"; fi
   # VM RAM, per node: `MEM_MB_<NODE>` where the server type's container limit needs more than the
   # fleet default (a `--memory` above the VM's RAM is an OOM kill, not a limit). `${name^^}` would
   # be the tidy spelling; the laptop's bash is 3.2, so the name is uppercased the old way.
   mem_var="MEM_MB_$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
   mem="${!mem_var:-$SPIKE_MEM_MB}"
-  echo "== ${vmid} ${name} ${ip} ${OS_IMAGE}:${os_tag} ${mem} MB"
+  echo "== ${vmid} ${name} ${ip} ${OS_IMAGE}:${OS_TAG} ${mem} MB"
 
   SPIKE_HOSTNAME="$name" SPIKE_IP4="$ip/24" FLEET_GW="$FLEET_GW" \
-  UCORE_IMAGE="$OS_IMAGE" UCORE_TAG="$os_tag" CORE_SSH_PUB_KEY="$SSHKEY" \
+  UCORE_IMAGE="$OS_IMAGE" UCORE_TAG="$OS_TAG" CORE_SSH_PUB_KEY="$SSHKEY" \
   IP_AUTHENTIK="$IP_AUTHENTIK" SSSD_BIND_USER="$SSSD_BIND_USER" SSSD_BIND_AUTHTOK="$SSSD_BIND_AUTHTOK" \
   envsubst '${SPIKE_HOSTNAME} ${SPIKE_IP4} ${FLEET_GW} ${UCORE_IMAGE} ${UCORE_TAG} ${CORE_SSH_PUB_KEY} ${IP_AUTHENTIK} ${SSSD_BIND_USER} ${SSSD_BIND_AUTHTOK}' \
     < templates/fleet.ign.butane > "build/nodes/${name}.butane"
