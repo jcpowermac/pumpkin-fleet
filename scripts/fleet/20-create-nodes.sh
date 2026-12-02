@@ -238,7 +238,12 @@ for entry in "${NODES[@]}"; do
   # The OS channel, per node: the canary node (by name) follows the canary tag BlueBuild
   # publishes, every other node the promoted one.
   if [[ "$name" == "$CANARY_NODE" ]]; then os_tag="$OS_TAG_CANARY"; else os_tag="$OS_TAG"; fi
-  echo "== ${vmid} ${name} ${ip} ${OS_IMAGE}:${os_tag}"
+  # VM RAM, per node: `MEM_MB_<NODE>` where the server type's container limit needs more than the
+  # fleet default (a `--memory` above the VM's RAM is an OOM kill, not a limit). `${name^^}` would
+  # be the tidy spelling; the laptop's bash is 3.2, so the name is uppercased the old way.
+  mem_var="MEM_MB_$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+  mem="${!mem_var:-$SPIKE_MEM_MB}"
+  echo "== ${vmid} ${name} ${ip} ${OS_IMAGE}:${os_tag} ${mem} MB"
 
   SPIKE_HOSTNAME="$name" SPIKE_IP4="$ip/24" FLEET_GW="$FLEET_GW" \
   UCORE_IMAGE="$OS_IMAGE" UCORE_TAG="$os_tag" CORE_SSH_PUB_KEY="$SSHKEY" \
@@ -265,7 +270,7 @@ if qm status \$VMID >/dev/null 2>&1; then
   # (docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md §2b).
   qm destroy \$VMID --purge
 fi
-qm create \$VMID --name ${name} --cores ${SPIKE_CORES} --memory ${SPIKE_MEM_MB} --cpu host \\
+qm create \$VMID --name ${name} --cores ${SPIKE_CORES} --memory ${mem} --cpu host \\
   --net0 virtio,bridge=${PVE_BRIDGE} --scsihw virtio-scsi-pci \\
   --agent enabled=1 --tablet 1 --vga serial0 --serial0 socket
 qm set \$VMID --scsi0 "${PVE_VM_STORAGE}:0,import-from=\$IMG"

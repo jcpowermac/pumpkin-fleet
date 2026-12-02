@@ -14,6 +14,9 @@
 # the failure is a dead fleet HTTPS an hour later rather than a config that never landed.
 set -euo pipefail
 
+# The house idiom `CDPATH= cd` makes this `cd` immune to a hostile CDPATH. shellcheck reads
+# the empty assignment prefix as `VAR= cmd` and warns SC1007 about a space that is not there.
+# shellcheck disable=SC1007
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 # shellcheck source=/dev/null
 source "$REPO/configs/pins.env"

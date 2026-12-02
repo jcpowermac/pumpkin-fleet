@@ -164,3 +164,40 @@ def test_two_servers_of_one_base_agree_on_every_plugin_they_both_declare():
 def test_the_scripts_tell_the_operator_the_real_node_names():
     for script, listed in _fleet_strings():
         assert listed == list(nodes.node_names()), f"{script} prints {listed}"
+
+
+def _pins() -> dict[str, str]:
+    """`configs/pins.env` as data: `KEY=value`, ignoring comments and blank lines."""
+    text = (REPO / "configs" / "pins.env").read_text()
+    return {
+        line.split("=", 1)[0]: line.split("=", 1)[1].split("#", 1)[0].strip()
+        for line in text.splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    }
+
+
+def test_every_nodes_container_fits_inside_its_vm():
+    """Two numbers have to agree and nothing but this test compares them: the node table's container
+    limits (`--memory`, `JAVA_MEMORY`) and the VM's RAM (`SPIKE_MEM_MB`, or a node's `MEM_MB_<NODE>`
+    override, which is what `20-create-nodes.sh` creates it with).
+
+    A `--memory` above the VM's RAM is not a limit but an OOM kill waiting for a full world: podman
+    accepts it and the guest kernel picks the victim, so the operator sees a server that dies at peak
+    load instead of a deploy that fails. Equality at the ceiling is the tolerated floor — the JVM
+    never reaches a 4g ceiling from a 2G heap, and that is the shape `knighted` and `lobby` already
+    run. The heap is the number that actually kills a node, so it gets a gigabyte of VM headroom."""
+    pins = _pins()
+    default_mb = int(pins["SPIKE_MEM_MB"])
+    for node in nodes.node_names():
+        limits = nodes.limits_for(node)
+        container_mb = int(limits.memory.rstrip("gG")) * 1024
+        heap_mb = int(limits.java_memory.rstrip("gG")) * 1024
+        vm_mb = int(pins.get(f"MEM_MB_{node.upper()}", default_mb))
+        assert vm_mb >= container_mb, (
+            f"{node}: a {limits.memory} container in a {vm_mb} MB VM — the cgroup ceiling is above "
+            f"the RAM, so the guest OOM killer replaces it; raise MEM_MB_{node.upper()}"
+        )
+        assert vm_mb - heap_mb >= 1024, (
+            f"{node}: a {limits.java_memory} JVM heap in a {vm_mb} MB VM leaves "
+            f"{vm_mb - heap_mb} MB for metaspace, native buffers and the node's own services"
+        )

@@ -34,11 +34,13 @@ The **Server type** column names the base a node is built from; the node itself 
 this column). Two servers of one base share the base's layers and differ only in the plugins baked
 into them, so `lobby` and `survival` are separate images with separate channels.
 
-**One shape problem, measured, not yet fixed.** Every game VM is created at
-`SPIKE_MEM_MB=4096`, while the node table gives `neoforge` a `6g` container: the cgroup limit sits
-above the host's RAM, so the kernel kills java before the limit ever means anything. No `204` exists
-yet, which is why nothing has bitten. Either that VM gets its own memory pin or `neoforge`'s limit
-comes down; `scripts/fleet/prove-images.py` will fail that server rather than paper over it (§5.13).
+**Every game VM is sized from its server type, and a test says so.** `SPIKE_MEM_MB=4096` is the fleet
+default; `MEM_MB_<NODE>` overrides it per node, and `neoforge` is `8192` because the node table gives
+that type a `6g` container — a `--memory` above the VM's RAM is not a limit, it is the guest OOM
+killer standing in for one. `tests/test_node_lists_agree.py::test_every_nodes_container_fits_inside_its_vm`
+refuses a container ceiling above its VM and a JVM heap with less than a gigabyte of VM headroom, so
+this cannot quietly come back; `scripts/fleet/prove-images.py` would also fail the server rather than
+paper over it (§5.13).
 
 What runs where is data: `scripts/fleet/nodes.py` maps each node to a **server type**, and the type
 names the image and the container limits. A node never names an image, so `lobby` and `survival` —
