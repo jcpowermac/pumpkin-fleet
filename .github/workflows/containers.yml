@@ -125,7 +125,13 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           FORCE: ${{ github.event.inputs.image }}
         run: |
-          git show "${BASE:-HEAD^}:containers/images.json" > /tmp/base.json
+          # `before` is the SHA main was at, and a force-push (an amended commit, a rebase) leaves it
+          # pointing at a commit this clone does not have — the `git show` then fails, the matrix job
+          # goes red, and nothing gets built while a green-looking promote/dispatch follows it. Fall
+          # back to the real parent, which `fetch-depth: 0` above guarantees is present.
+          base=${BASE:-HEAD^}
+          git cat-file -e "${base}:containers/images.json" 2>/dev/null || base=HEAD^
+          git show "${base}:containers/images.json" > /tmp/base.json
           uv run python scripts/ci_gate.py \
             --base /tmp/base.json --head containers/images.json \
             --matrix --force-image "$FORCE" > /tmp/matrix.json
