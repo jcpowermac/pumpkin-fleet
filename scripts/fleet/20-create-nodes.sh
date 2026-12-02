@@ -17,8 +17,9 @@
 #
 # ORDER MATTERS, and this script is the last step, not the first: the destroy below takes
 # the whole VM including its scsi0, and a world that has not been moved to the host-owned
-# zvol yet goes with it. On node 201 that is the situation today (`scsi0` is
-# pool:vm-201-disk-0 and the world is on it). The order is now ENFORCED, not advised: the
+# zvol yet goes with it. (It was node 201's situation until the migration; measured 2026-12-01,
+# `/var/srv/lobby/data` is a mountpoint there, and 202-204 do not exist yet.) The order is now
+# ENFORCED, not advised: the
 # read-only pre-flight before the loop refuses the whole run if any node's scsi1 is not its
 # host-owned zvol, or if the world is not *proven* to be on that zvol already. Run, in this
 # order:

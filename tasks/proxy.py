@@ -18,10 +18,11 @@ REPO = Path(__file__).resolve().parent.parent
 # scripts/ holds plain scripts, not a package; pyinfra runs this from tasks/.
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "fleet"))
+import nodes  # noqa: E402
 import proxy  # noqa: E402
 import render_quadlet  # noqa: E402
 
-REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
+REGISTRY = nodes.REGISTRY
 
 # The proxy's shape. `Memory` is the container limit and JAVA_MEMORY the heap at half of it:
 # Velocity's tuning doc says a container's allocation is not all heap (the rest is metaspace,

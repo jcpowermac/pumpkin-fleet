@@ -25,6 +25,9 @@ Game nodes are uCore (FCOS-based, immutable) KVM VMs. Infra nodes are LXC.
 | 204 | `neoforge` | 10.10.10.57 | uCore, Cockpit :9090, QGA |
 | 205 | `velocity` | 10.10.10.52 | not built yet — Velocity runs here as a container |
 
+What server type each node runs is `scripts/fleet/nodes.py`: `lobby` and `survival` are
+`fabric`, `knighted` is `papermc`, `neoforge` is `neoforge`.
+
 The servers themselves run as containers on those VMs. Images are built by GitHub
 Actions and pulled from ghcr.io — see `containers/README.md`.
 

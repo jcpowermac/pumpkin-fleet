@@ -496,3 +496,49 @@ def test_a_proxied_node_whose_secret_cannot_be_read_is_never_started():
     assert "PROXY_NODES" in text, text
     started = [kwargs["commands"] for _, kwargs in emitted if "start" in kwargs["commands"]]
     assert not [c for c in started if "systemctl --user start" in c], started
+
+
+def _image_check_command(node: str) -> str:
+    for kind, kwargs in deploy_ops(node):
+        if kind == "shell" and "container is the image the unit names" in kwargs.get("name", ""):
+            return kwargs["commands"]
+    raise AssertionError("the deploy never compares the running container with the unit's image")
+
+
+def _run_image_check(tmp_path, node: str, running: str) -> subprocess.CompletedProcess:
+    """Run the emitted check with `podman` stubbed to report `running` as the container's image.
+
+    This check is shell text whose whole point is quoting a shell judges — `${x%%:*}` against a
+    `--format '{{.Image}}'` — so it is executed, not pattern-matched.
+    """
+    stub = tmp_path / "podman"
+    stub.write_text('#!/bin/sh\n[ "$1" = ps ] && [ -n "$RUNNING_IMAGE" ] && echo "$RUNNING_IMAGE"\nexit 0\n')
+    stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNING_IMAGE": running}
+    return subprocess.run(
+        ["bash", "-c", _image_check_command(node)], env=env, capture_output=True, text=True
+    )
+
+
+def test_switching_a_running_nodes_server_type_refuses_and_names_the_restart(tmp_path):
+    """The lobby cutover: the unit says fabric, the running container is still papermc, and a
+    green deploy here would leave a server of the old type serving players."""
+    result = _run_image_check(tmp_path, "lobby", "ghcr.io/jcpowermac/pumpkin-fleet/papermc:stable")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "systemctl --user restart lobby.service" in result.stdout, result.stdout
+
+
+def test_a_channel_tag_that_has_not_landed_yet_is_a_note_and_not_a_refusal(tmp_path):
+    """Auto-update moves a running container onto the channel tag on its own; refusing here would
+    make every promotion a manual bounce."""
+    result = _run_image_check(
+        tmp_path, "lobby", "ghcr.io/jcpowermac/pumpkin-fleet/fabric:stable-next"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "auto-update" in result.stdout, result.stdout
+
+
+def test_a_first_deploy_has_no_running_container_to_compare(tmp_path):
+    result = _run_image_check(tmp_path, "lobby", "")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip() == "", result.stdout

@@ -36,7 +36,7 @@ verify_plugins = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(verify_plugins)
 
 IMAGES = json.loads((REPO / "containers" / "images.json").read_text())
-REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
+REGISTRY = nodes.REGISTRY
 
 # What runs on this node comes from the fleet's node table: a node names a server type, and the type
 # names the image and the limits it needs (scripts/fleet/nodes.py). A node never names an image, so two
@@ -294,6 +294,25 @@ server.shell(
         f"|| echo 'mount: {data_dir} is NOT a mountpoint — the unit was skipped by its "
         f"ConditionPathIsMountPoint'; "
         f"journalctl --user -u {node}.service -n 20 --no-pager || true; exit 1"
+    ),
+)
+# A running container is not necessarily the image the unit now names. That same `start` no-op is
+# what makes a *server-type* switch invisible: the unit names fabric, the container still running is
+# papermc, and the deploy would otherwise go green over a server of the old type. A changed **tag**
+# is not that case — podman-auto-update.timer follows the tag by itself — so only a different
+# repository refuses, and the refusal names the command that does the switch.
+server.shell(
+    name=f"The running {node} container is the image the unit names",
+    commands=(
+        f"running=$(podman ps --format '{{{{.Image}}}}' --filter name=^{node}$) || true; "
+        '[ -n "$running" ] || exit 0; '
+        f"desired={image}:{channel}; "
+        'if [ "${running%%:*}" != "${desired%%:*}" ]; then '
+        'echo "$node still runs $running, but the unit now names $desired — this deploy will not '
+        f"restart a running server; switch its server type with: systemctl --user restart {node}.service\"; "
+        "exit 1; fi; "
+        '[ "$running" = "$desired" ] || echo "note: $node still runs $running; '
+        'podman-auto-update.timer moves it to '"'"'$desired'"'"'"'
     ),
 )
 # The timer ships at both system and user level; the user one is the one that matches

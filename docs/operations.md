@@ -29,6 +29,12 @@ and plans this repo implements.
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
 
+**One shape problem, measured, not yet fixed.** Every game VM is created at
+`SPIKE_MEM_MB=4096`, while the node table gives `neoforge` a `6g` container: the cgroup limit sits
+above the host's RAM, so the kernel kills java before the limit ever means anything. No `204` exists
+yet, which is why nothing has bitten. Either that VM gets its own memory pin or `neoforge`'s limit
+comes down; `scripts/fleet/prove-images.py` will fail the type rather than paper over it (§5.13).
+
 What runs where is data: `scripts/fleet/nodes.py` maps each node to a **server type**, and the type
 names the image and the container limits. A node never names an image, so `lobby` and `survival` —
 both `fabric` — cannot drift apart by a memory limit. The names in this table are checked against the
@@ -295,6 +301,26 @@ The deploy is idempotent and it is the applicator: the quadlet unit, the mount u
 expected-jar file, firewall ports, cockpit visibility drop-ins, the verify and reboot units, and
 `podman-auto-update.timer`. It **refuses** rather than guessing a disk.
 
+**Changing what type of server a node is** (edit `NODE_TYPES` in `scripts/fleet/nodes.py`) needs one
+thing the deploy will not do for you: a *restart*. `systemctl --user start` is a no-op on a running
+unit, which is what keeps every redeploy from bouncing a live server, so the new image would sit in
+the unit while the old type kept serving. The deploy now catches that and refuses, naming the
+command:
+
+```bash
+uv run pyinfra inventory/hosts.py --limit lobby tasks/gameserver.py        # refuses, by design
+ssh core@10.10.10.54 'systemctl --user restart lobby.service'
+uv run pyinfra inventory/hosts.py --limit lobby tasks/gameserver.py        # now converges
+python3 scripts/mc-ping.py 10.10.10.54 25565                               # and answers
+```
+
+A server type change reuses the node's data dir, and the old type's leftovers are inert rather than
+removed: a Paper node turned Fabric keeps its `plugins/` (93 MB of jars Fabric never loads) and its
+`spigot.yml` until someone wipes the volume. Permissions and panel state that live under
+`plugins/` (`LuckPerms`, OPanel's paper jar) do **not** carry over — Fabric reads `mods/` and
+`config/`, so expect to re-add operators. Nothing here is a reason to keep a world you do not want:
+the data dir is one `podman volume`/`zfs destroy` away from clean.
+
 ### 5.4 Verify a node
 
 ```bash
@@ -307,10 +333,13 @@ deploy). On the node itself: `cat /run/fleet-verify.status`, `systemctl status f
 
 ### 5.5 Promote: canary -> fleet
 
+Promote the **canary's own image** once you have joined it, and prove the *other* server types
+first (§5.13): a channel move for `fabric` or `neoforge` is otherwise a promotion nothing has run.
+
 ```bash
 # 1. join the canary while it is on stable-next:  10.10.10.55:25565
 # 2. take the digest 202 actually runs:
-ssh core@10.10.10.55 "podman inspect --format '{{.ImageDigest}}' plugins"
+ssh core@10.10.10.55 "podman inspect --format '{{.ImageDigest}}' knighted"
 # 3. move stable to it (registry-side retag, no rebuild):
 gh workflow run containers.yml -f image=papermc -f digest=sha256:<digest>
 ```
@@ -466,6 +495,37 @@ node onto a new `stable`. To land a promotion while you are here:
 
 Then `podman logs --since 5m <node> | grep -i opanel` should show the version you published.
 
+### 5.13 Prove every server type (the canary rig)
+
+The canary is a node, so `stable-next` only ever exercises the one image that node runs. This is the
+half that covers the others: boot each game image on the canary, confirm a real status ping answers,
+stop it cleanly, next type. The servers share `Network=host` and all bind `25565`, so one at a time
+is not a tuning choice.
+
+```bash
+python3 scripts/fleet/prove-images.py                      # every game image at stable-next
+python3 scripts/fleet/prove-images.py --channel stable     # after a promote, or on a schedule
+python3 scripts/fleet/prove-images.py --node lobby         # another host, e.g. to debug one image
+python3 scripts/fleet/prove-images.py --dry-run            # what it would run, touching nothing
+```
+
+It **stops `CANARY_NODE`'s own container** for the run and puts it back on the way out (including
+when an image fails), and it **refuses outright if anyone is playing**. Proof volume per type
+(`prove-<image>`) is reused, so a second run boots *on an existing world* — which is what promoting
+an image does to a node; reset one with `podman volume rm prove-<image>` on the node. The stopped
+container is left behind so `podman logs prove-<image>` is there after a failure. Exit is non-zero if
+any type failed, and each line says what happened.
+
+What a pass means: the image runs on this architecture, the server starts, its mods/plugins load far
+enough to answer a status query, a world generates, and it shuts down on `SIGTERM` — a server that
+cannot is losing world state on every auto-update. What it does **not** cover: the quadlet unit, the
+zvol mount or `podman-auto-update.timer`; those are per-node, and deploying the node proves them.
+`--memory` and `JAVA_MEMORY` come from the node table, so a limit the hardware cannot hold fails
+here rather than at 3am — which today means `neoforge` (`6g` of container inside a 4 GB VM; see §1).
+
+Run it before promoting an image the canary does not run, and after any change to
+`containers/images.json` that touches a base image.
+
 ---
 
 ## 6. Command reference
@@ -487,7 +547,8 @@ Then `podman logs --since 5m <node> | grep -i opanel` should show the version yo
 | `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`, sha256-verified pinned binary, sshd removed); **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
 | `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, restart-and-verify with rollback (3.8's CLI has no `validate`); the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
-| `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, and each type's image and container limits |
+| `python3 scripts/fleet/prove-images.py [--channel TAG] [--node NAME] [--dry-run]` | laptop | boots and status-pings every game image on the canary, one at a time (§5.13); **stops that node's server** and refuses if anyone is playing |
+| `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, each type's image and container limits, and the image registry |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |
@@ -588,6 +649,9 @@ listeners instead of twenty-two, and every certificate renews without you.
 | Migrating while the server is running | `25-migrate-data.sh` | a live copy is not a copy |
 | Destroying VM 205, ever | `30-create-proxy.sh` | `velocity.toml` and the fleet's forwarding secret live on its own OS disk; losing them means rotating the secret and redeploying every proxied node |
 | Rebooting when the server answered | `reboot-gate.py` | an answered node is a working node; silence decides |
+| Deploying a node whose running container is a different **server type** | `tasks/gameserver.py` | a deploy never bounces a live server; the restart is the operator's, so the deploy says so and names the command |
+| Proving images while the canary hosts players | `prove-images.py` | the run stops that node's server; §5.13 |
+| Proving a game image that no server type in `nodes.py` ships | `prove-images.py` | its container limits would be a guess |
 
 ---
 

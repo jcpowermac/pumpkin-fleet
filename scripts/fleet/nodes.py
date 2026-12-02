@@ -12,6 +12,11 @@ this order, and `lobby` — first — is the server a player lands on.
 from typing import NamedTuple
 
 
+# Where the fleet's images live. The deploys and the proof rig read it from here so they cannot
+# point at different repositories while claiming to follow the same channel.
+REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
+
+
 class ServerType(NamedTuple):
     """`memory` is the podman `--memory` limit, `java_memory` the `JAVA_MEMORY` the entrypoint gives the
     JVM. Both travel with the type, because what a server needs is a property of the software, not of

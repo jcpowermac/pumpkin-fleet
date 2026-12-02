@@ -45,12 +45,30 @@ on pve3 with a throwaway VMID. See the fleet design doc §2b.
 
 **Pumpkin (the Rust server + PatchBukkit + the native OPanel cdylib) is no longer used in
 the fleet and is no longer in the tree.** `containers/images.json` holds the four server
-images (`papermc`, `fabric`, `velocity`, `neoforge`) and `tasks/gameserver.py` `WORKLOADS`
-maps `lobby -> papermc`. glibc is still required, but by `neoforge` (see
+images (`papermc`, `fabric`, `velocity`, `neoforge`) and `scripts/fleet/nodes.py` maps each node to
+a **server type**: `lobby -> fabric`, `knighted -> papermc`, `survival -> fabric`,
+`neoforge -> neoforge`. A node never names an image. glibc is still required, but by `neoforge` (see
 `containers/README.md`).
+
+## Scope note (2026-12-01): node names, and per-node plugins
+
+Nodes are `lobby` (201), `knighted` (202), `survival` (203), `neoforge` (204); `plugins` and
+`vanilla` are retired names — `tests/test_node_lists_agree.py` fails if any list in the repo still
+uses them. Design: `docs/superpowers/specs/2026-12-01-fleet-node-types-design.md`.
+
+**Per-node plugin sets are now in scope**, which amends "No per-node plugin divergence in v1" in
+`docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md`:31 — each of the four servers gets
+its own plugins. The delivery mechanism is **not decided** (per-node images vs a deploy-time overlay
+into the data dir), and it decides whether `containers/images.json` stays per-image.
 
 ## Gotchas that have already cost time
 
+- **A server-type change needs a restart, and the deploy refuses without one.** `systemctl --user
+  start` is a no-op on a running unit (that is what stops every redeploy bouncing a live server), so
+  a node switched from papermc to fabric keeps serving papermc — and the deploy now catches that and
+  refuses, naming `systemctl --user restart <node>.service`. Run it, then re-run the deploy
+  (operations.md §5.3). Prove a server type on real hardware with `scripts/fleet/prove-images.py`,
+  which stops the canary's own container (§5.13).
 - **The nodes are x86_64; the laptop is arm64.** A container proof run locally proves the
   manifest wiring and nothing about the fleet's architecture. Prove a server image by running it
   on a node (`podman run` a throwaway container with its own volume and port — no risk to the
