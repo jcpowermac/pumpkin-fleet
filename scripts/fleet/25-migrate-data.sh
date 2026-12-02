@@ -26,8 +26,8 @@ done
 # NODE becomes both a path component and a unit name, so anything else is a mistake, not a
 # node: `..` would walk out of /srv and name a unit that cannot exist.
 case "$NODE" in
-  lobby|plugins|vanilla|neoforge) ;;
-  *) echo "usage: ${0##*/} [--dry-run] <node>   (node is one of: lobby plugins vanilla neoforge)" >&2; exit 2 ;;
+  lobby|knighted|survival|neoforge) ;;
+  *) echo "usage: ${0##*/} [--dry-run] <node>   (node is one of: lobby knighted survival neoforge)" >&2; exit 2 ;;
 esac
 
 # Overridable only so the offline test can run this against a temp tree instead of /srv;

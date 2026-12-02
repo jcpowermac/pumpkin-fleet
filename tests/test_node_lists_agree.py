@@ -1,0 +1,114 @@
+"""Every place that lists the fleet's nodes has to agree, and nothing but this test checks it.
+
+The node names live in six independent spellings — the node table, the pyinfra inventory, two shell
+`NODES` arrays, a `case` pattern in the migration script, and `VMID_*`/`IP_*` in the pins — because a
+shell script cannot import a Python dict. A rename that reaches some of them is the dangerous shape:
+`20-create-nodes.sh` will happily destroy and recreate the node it still knows, `tasks/gameserver.py`
+will refuse to deploy the one it does not, and `PROXY_TRY` can name a server that is no longer in
+Velocity's `[servers]`, which refuses *every* login. So the sets are asserted equal, name for name, and
+each failure says which two sources disagree.
+
+The scripts' own usage strings are checked too: an operator told "this fleet: lobby plugins vanilla
+neoforge" while the fleet says otherwise is told wrong by the one message written to recover them.
+"""
+import ast
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+FLEET = REPO / "scripts" / "fleet"
+sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(FLEET))
+import nodes  # noqa: E402
+import proxy  # noqa: E402
+import render_quadlet  # noqa: E402
+
+PINS = (REPO / "configs" / "pins.env").read_text()
+
+
+def _inventory() -> list[str]:
+    tree = ast.parse((REPO / "inventory" / "hosts.py").read_text())
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and getattr(stmt.targets[0], "id", "") == "game_nodes":
+            return [entry[0] for entry in ast.literal_eval(stmt.value)]
+    raise AssertionError("game_nodes not found in inventory/hosts.py")
+
+
+def _script_nodes(script: Path) -> list[str]:
+    """The `VMID_<X>:name[:IP_<X>]` entries of a fleet script's NODES array, with the pins they name."""
+    found = re.findall(
+        r'^\s*"\$\{(VMID_\w+)\}:(\w+)(?::\$\{(IP_\w+)\})?"', script.read_text(), re.M
+    )
+    assert found, f"{script.name}: no NODES entries of the form \"${{VMID_*}}:name[:${{IP_*}}]\""
+    for vmid_var, name, ip_var in found:
+        assert vmid_var == f"VMID_{name.upper()}", f"{script.name}: {name} reads {vmid_var}"
+        if ip_var:
+            assert ip_var == f"IP_{name.upper()}", f"{script.name}: {name} reads {ip_var}"
+    return [name for _, name, _ in found]
+
+
+def _migration_nodes() -> list[str]:
+    text = (FLEET / "25-migrate-data.sh").read_text()
+    match = re.search(r"^\s+([a-z]+(?:\|[a-z]+)+)\)\s*;;", text, re.M)
+    assert match, "25-migrate-data.sh: no `case` line listing the nodes"
+    return match.group(1).split("|")
+
+
+def _fleet_strings() -> list[str]:
+    """The node lists the scripts print at an operator: usage lines and refusal messages."""
+    out = []
+    for script in ("15-ensure-data-disks.sh", "20-create-nodes.sh", "25-migrate-data.sh"):
+        text = (FLEET / script).read_text()
+        for match in re.finditer(r"(?:this fleet|one of|in this list)[: ]+\(?([a-z]+(?: [a-z]+){1,})\)?", text):
+            out.append((script, match.group(1).split()))
+    assert out, "no script prints the fleet's node names — the guard below would check nothing"
+    return out
+
+
+def test_the_node_table_is_the_fleet():
+    assert nodes.node_names() == ("lobby", "knighted", "survival", "neoforge")
+
+
+_NODE_SOURCES = [
+    ("inventory/hosts.py game_nodes", _inventory),
+    ("scripts/fleet/proxy.py NODES", lambda: list(proxy.NODES)),
+    ("scripts/fleet/15-ensure-data-disks.sh NODES", lambda: _script_nodes(FLEET / "15-ensure-data-disks.sh")),
+    ("scripts/fleet/20-create-nodes.sh NODES", lambda: _script_nodes(FLEET / "20-create-nodes.sh")),
+    ("scripts/fleet/25-migrate-data.sh case", _migration_nodes),
+]
+
+
+@pytest.mark.parametrize(
+    "source,read_names", _NODE_SOURCES, ids=[source for source, _ in _NODE_SOURCES]
+)
+def test_every_node_list_names_the_same_nodes_in_the_same_order(source, read_names):
+    assert read_names() == list(nodes.node_names()), f"{source} disagrees with scripts/fleet/nodes.py"
+
+
+def test_every_node_has_a_vmid_and_an_ip_pin():
+    missing = [
+        f"{prefix}_{name.upper()}"
+        for name in nodes.node_names()
+        for prefix in ("VMID", "IP")
+        if not re.search(rf"^{prefix}_{name.upper()}=", PINS, re.M)
+    ]
+    assert not missing, f"configs/pins.env has no {missing}"
+
+
+def test_the_pins_that_name_a_node_name_a_real_one():
+    for key in ("CANARY_NODE", "PROXY_TRY"):
+        value = render_quadlet.pin(key)
+        assert value in nodes.NODE_TYPES, (
+            f"{key}={value} is not a fleet node ({', '.join(nodes.node_names())}) — a stale canary"
+            " name leaves every node on the promoted channel, green"
+        )
+    stray = [n for n in render_quadlet.pin("PROXY_NODES").split() if n not in nodes.NODE_TYPES]
+    assert not stray, f"PROXY_NODES names no such node: {stray}"
+
+
+def test_the_scripts_tell_the_operator_the_real_node_names():
+    for script, listed in _fleet_strings():
+        assert listed == list(nodes.node_names()), f"{script} prints {listed}"

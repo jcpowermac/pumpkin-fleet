@@ -26,7 +26,7 @@ REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
 # The proxy's shape. `Memory` is the container limit and JAVA_MEMORY the heap at half of it:
 # Velocity's tuning doc says a container's allocation is not all heap (the rest is metaspace,
 # direct buffers and the JVM itself), and a proxy that exceeds its limit is OOM-killed instead
-# of degraded. A game node's memory lives in tasks/gameserver.py's WORKLOADS.
+# of degraded. A game node's memory lives in the node table, scripts/fleet/nodes.py.
 IMAGE_NAME = "velocity"
 MEMORY = "2g"
 JAVA_MEMORY = "1G"

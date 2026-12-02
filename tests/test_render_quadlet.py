@@ -86,7 +86,7 @@ def test_container_unit_emits_env_lines_in_order():
         "1G",
         "/srv/velocity/data",
         env=[
-            ("PROXY_SERVERS", "lobby=10.10.10.54:25565,plugins=10.10.10.55:25565"),
+            ("PROXY_SERVERS", "lobby=10.10.10.54:25565,knighted=10.10.10.55:25565"),
             ("VELOCITY_SECRET", "abc"),
             ("PROXY_ONLINE_MODE", "true"),
         ],
@@ -94,12 +94,12 @@ def test_container_unit_emits_env_lines_in_order():
     container = text.split("[Container]")[1].split("\n\n")[0]
     lines = container.splitlines()
     for line in (
-        "Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,plugins=10.10.10.55:25565",
+        "Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,knighted=10.10.10.55:25565",
         "Environment=VELOCITY_SECRET=abc",
         "Environment=PROXY_ONLINE_MODE=true",
     ):
         assert line in lines, f"{line} missing from [Container]"
-    assert lines.index("Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,plugins=10.10.10.55:25565") < lines.index("Environment=VELOCITY_SECRET=abc") < lines.index("Environment=PROXY_ONLINE_MODE=true")
+    assert lines.index("Environment=PROXY_SERVERS=lobby=10.10.10.54:25565,knighted=10.10.10.55:25565") < lines.index("Environment=VELOCITY_SECRET=abc") < lines.index("Environment=PROXY_ONLINE_MODE=true")
     assert lines.index("Environment=JAVA_MEMORY=1G") < lines.index("Environment=VELOCITY_SECRET=abc")
 
 
@@ -300,7 +300,7 @@ def test_verify_timer_rechecks_regularly_and_after_boot():
 
 def test_canary_is_chosen_by_node_name_and_nothing_else():
     """This is the only thing that puts a node on the pre-promotion tag."""
-    assert render_quadlet.channel_for("plugins") == "stable-next"
+    assert render_quadlet.channel_for("knighted") == "stable-next"
     assert render_quadlet.channel_for("lobby") == "stable"
-    assert render_quadlet.channel_for("vanilla") == "stable"
+    assert render_quadlet.channel_for("survival") == "stable"
     assert render_quadlet.channel_for("neoforge") == "stable"

@@ -50,8 +50,8 @@ done
 
 NODES=(
   "${VMID_LOBBY}:lobby"
-  "${VMID_PLUGINS}:plugins"
-  "${VMID_VANILLA}:vanilla"
+  "${VMID_KNIGHTED}:knighted"
+  "${VMID_SURVIVAL}:survival"
   "${VMID_NEOFORGE}:neoforge"
 )
 
@@ -71,7 +71,7 @@ if ((${#ONLY[@]})); then
       fi
     done
     if (( ! matched )); then
-      echo "${0##*/}: no node named '$want' (this fleet: lobby plugins vanilla neoforge)" >&2
+      echo "${0##*/}: no node named '$want' (this fleet: lobby knighted survival neoforge)" >&2
       exit 2
     fi
   done

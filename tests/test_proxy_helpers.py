@@ -24,8 +24,8 @@ def test_proxy_servers_names_every_game_node_on_the_backend_port():
     port = render_quadlet.pin("BACKEND_PORT")
     assert proxy.proxy_servers() == [
         ("lobby", f"10.10.10.54:{port}"),
-        ("plugins", f"10.10.10.55:{port}"),
-        ("vanilla", f"10.10.10.56:{port}"),
+        ("knighted", f"10.10.10.55:{port}"),
+        ("survival", f"10.10.10.56:{port}"),
         ("neoforge", f"10.10.10.57:{port}"),
     ]
 
@@ -50,9 +50,9 @@ def test_proxy_nodes_are_fleet_nodes_and_the_pin_may_be_empty(monkeypatch):
     assert all(render_quadlet.pin(f"VMID_{n.upper()}") for n in names), names
     assert len(set(names)) == len(names), names
     monkeypatch.setattr(
-        render_quadlet, "pin", lambda key: "plugins  vanilla" if key == "PROXY_NODES" else ""
+        render_quadlet, "pin", lambda key: "knighted  survival" if key == "PROXY_NODES" else ""
     )
-    assert proxy.proxy_nodes() == ["plugins", "vanilla"]
+    assert proxy.proxy_nodes() == ["knighted", "survival"]
     monkeypatch.setattr(render_quadlet, "pin", lambda key: "")
     assert proxy.proxy_nodes() == []
 

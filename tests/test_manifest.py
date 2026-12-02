@@ -6,7 +6,6 @@ Contract being protected (docs/plan.md, fleet-plugin-gitops): an image is
 resolved from that declaration. A hand-edited artifact field here is a pin the build
 will not agree with.
 """
-import ast
 import json
 import re
 import sys
@@ -21,20 +20,12 @@ SOURCES = {"hangar", "modrinth", "github", "manual"}
 # scripts/ holds plain scripts, not a package; import it the way CI invokes it.
 sys.path.insert(0, str(REPO / "scripts"))
 import ci_gate  # noqa: E402
+
+sys.path.insert(0, str(REPO / "scripts" / "fleet"))
+import nodes  # noqa: E402
 # What the resolver (Task 2) writes into every declared plugin.
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 ARTIFACT_HOSTS = {"hangar.papermc.io", "hangarcdn.papermc.io", "cdn.modrinth.com", "github.com"}
-
-
-def _workloads():
-    """tasks/gameserver.py WORKLOADS as data: importing it would run the pyinfra task."""
-    tree = ast.parse((REPO / "tasks" / "gameserver.py").read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "WORKLOADS" for t in node.targets
-        ):
-            return ast.literal_eval(node.value)
-    raise AssertionError("WORKLOADS not found in tasks/gameserver.py")
 
 
 def _plugins():
@@ -45,9 +36,10 @@ def _plugins():
 
 def test_no_pumpkin_anywhere():
     assert "pumpkin" not in IMAGES
-    assert "pumpkin" not in {w[0] for w in _workloads().values()}
-    # Every node's image must exist in the manifest, or the deploy picks a dead pin.
-    assert {w[0] for w in _workloads().values()} <= set(IMAGES)
+    images = {st.image for st in nodes.SERVER_TYPES.values()}
+    assert "pumpkin" not in images
+    # Every server type's image must exist in the manifest, or the deploy picks a dead pin.
+    assert images <= set(IMAGES), f"server types with no image: {images - set(IMAGES)}"
 
 
 def test_plugin_seed_shape():

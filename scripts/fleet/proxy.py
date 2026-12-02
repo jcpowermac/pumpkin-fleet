@@ -12,14 +12,18 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 # scripts/ holds plain scripts, not a package; import pin the way the tasks import render_quadlet.
 sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import nodes  # noqa: E402
 import render_quadlet  # noqa: E402
 
 PROXY_NAME = "velocity"
 PROXY_DATA_DIR = "/srv/velocity/data"
 PROXY_SECRET_FILE = PROXY_DATA_DIR + "/forwarding.secret"
 
-# In this order: `try` picks the first entry, and the [servers] body is written in it.
-NODES = ("lobby", "plugins", "vanilla", "neoforge")
+# The backends are the fleet, in the order scripts/fleet/nodes.py lists it: `try` picks the first
+# entry, and the [servers] body is written in it. Derived rather than restated, so a node cannot exist
+# in the fleet and be missing from the proxy (which would make it unreachable to players, silently).
+NODES = nodes.node_names()
 
 
 def proxy_bind() -> str:

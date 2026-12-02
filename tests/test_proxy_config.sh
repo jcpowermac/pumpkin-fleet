@@ -32,7 +32,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The Environment= lines the quadlet unit renders (scripts/render_quadlet.py, tasks/proxy.py).
 PROXY_BIND=0.0.0.0:24587
-PROXY_SERVERS='lobby=10.10.10.54:25565,plugins=10.10.10.55:25565,vanilla=10.10.10.56:25565,neoforge=10.10.10.57:25565'
+PROXY_SERVERS='lobby=10.10.10.54:25565,knighted=10.10.10.55:25565,survival=10.10.10.56:25565,neoforge=10.10.10.57:25565'
 PROXY_TRY=lobby
 PROXY_ONLINE_MODE=true
 PROXY_FORWARDING_MODE=modern

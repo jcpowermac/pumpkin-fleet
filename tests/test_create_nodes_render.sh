@@ -55,16 +55,16 @@ for n in $node_names; do
   # The .ign is what pve3 is handed; a render that produced no ignition is not a render.
   [ -s "$REPO/build/nodes/$n.ign" ] || fail "$n produced no ignition (build/nodes/$n.ign is empty)"
 done
-for n in lobby vanilla neoforge; do
+for n in lobby survival neoforge; do
   grep -q 'ostree-unverified-registry:ghcr.io/jcpowermac/pumpkin-os:stable' \
     "$REPO/build/nodes/$n.butane" || fail "$n is not on the stable OS channel: $lines"
 done
 grep -q 'ostree-unverified-registry:ghcr.io/jcpowermac/pumpkin-os:latest' \
-  "$REPO/build/nodes/plugins.butane" || fail "canary node plugins is not on the canary tag: $lines"
+  "$REPO/build/nodes/knighted.butane" || fail "canary node knighted is not on the canary tag: $lines"
 
 # The guard must key on the rendered image, not on a hardcoded uCore grep: a node booted on
 # pumpkin-os would otherwise rebase + reboot forever (docs/spike-notes.md §14).
-for n in lobby plugins; do
+for n in lobby knighted; do
   grep -q 'rpm-ostree status --booted 2>/dev/null | grep -q "ghcr.io/jcpowermac/pumpkin-os"' \
     "$REPO/build/nodes/$n.butane" || fail "$n kept the hardcoded uCore guard"
 done
@@ -98,16 +98,39 @@ out5=$(HOME="$home" PATH="$bin:$PATH" bash "$REPO/scripts/fleet/15-ensure-data-d
 [ "$code5" -ne 0 ] || fail "15-ensure-data-disks.sh --only lobbyy exited 0"
 case "$out5" in *lobbyy*) ;; *) fail "the disk script's --only failure did not name the value: $out5" ;; esac
 
+# A node the fleet no longer has must refuse here too, and say what the fleet does have: `vanilla`
+# and `plugins` live in muscle memory, and a script that accepted them would rebuild a VM the
+# deploy task then refuses to deploy.
+for retired in vanilla plugins; do
+  out6=$(HOME="$home" PATH="$bin:$PATH" bash "$alt2/scripts/fleet/20-create-nodes.sh" --render-only --only "$retired" 2>&1); code6=$?
+  [ "$code6" -ne 0 ] || fail "--only $retired (a retired node name) exited 0"
+  case "$out6" in *"lobby knighted survival neoforge"*) ;; *) fail "--only $retired did not print the real fleet: $out6" ;; esac
+done
+
+# The render dir holds this run, not the history of the fleet: a stale render of a node that left
+# the table would be diffed and reviewed as if it were live.
+alt3=$work/stale; mkdir -p "$alt3/scripts/fleet" "$alt3/configs" "$alt3/templates" "$alt3/build/nodes"
+cp "$CREATE" "$alt3/scripts/fleet/20-create-nodes.sh"
+cp "$REPO/templates/fleet.ign.butane" "$alt3/templates/"
+cp "$REPO/configs/pins.env" "$alt3/configs/pins.env"
+printf 'stale\n' > "$alt3/build/nodes/plugins.butane"
+printf 'stale\n' > "$alt3/build/nodes/vanilla.ign"
+out7=$(HOME="$home" PATH="$bin:$PATH" bash "$alt3/scripts/fleet/20-create-nodes.sh" --render-only 2>&1); code7=$?
+[ "$code7" -eq 0 ] || fail "the stale-render run exited $code7: $out7"
+for leftover in plugins.butane plugins.ign vanilla.butane vanilla.ign; do
+  [ ! -e "$alt3/build/nodes/$leftover" ] || fail "a retired node's render survived: build/nodes/$leftover"
+done
+
 # A typo in CANARY_NODE must not be a green run that quietly leaves every node on the promoted
 # channel with nothing following the canary build. Run the same script against a pins copy whose
 # CANARY_NODE matches no node name (separate tree: the script sources configs/pins.env by path).
 alt=$work/alt; mkdir -p "$alt/scripts/fleet" "$alt/configs" "$alt/templates"
 cp "$CREATE" "$alt/scripts/fleet/20-create-nodes.sh"
 cp "$REPO/templates/fleet.ign.butane" "$alt/templates/"
-sed 's/^CANARY_NODE=plugins$/CANARY_NODE=plugns/' "$REPO/configs/pins.env" > "$alt/configs/pins.env"
+sed 's/^CANARY_NODE=knighted$/CANARY_NODE=knightd/' "$REPO/configs/pins.env" > "$alt/configs/pins.env"
 out2=$(HOME="$home" PATH="$bin:$PATH" bash "$alt/scripts/fleet/20-create-nodes.sh" --render-only 2>&1); code2=$?
-[ "$code2" -ne 0 ] || fail "CANARY_NODE=plugns left all four nodes on the promoted channel with exit 0"
-case "$out2" in *plugns*) ;; (*) fail "the CANARY_NODE failure did not name the value: $out2" ;; esac
+[ "$code2" -ne 0 ] || fail "CANARY_NODE=knightd left all the nodes on the promoted channel with exit 0"
+case "$out2" in *knightd*) ;; (*) fail "the CANARY_NODE failure did not name the value: $out2" ;; esac
 [ -s "$work/calls.log" ] && fail "the typo run contacted pve3: $(cat "$work/calls.log")"
 
-echo "OK: --render-only renders all four nodes offline, on the right channel, contacting nothing"
+echo "OK: --render-only renders all the nodes offline, on the right channel, contacting nothing"

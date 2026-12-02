@@ -20,8 +20,8 @@ Game nodes are uCore (FCOS-based, immutable) KVM VMs. Infra nodes are LXC.
 | 190 | `ucore-golden` | — | PVE template. **Reference image — do not clone it** (see spike notes §5) |
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP logins for node ssh and Cockpit |
 | 201 | `lobby` | 10.10.10.54 | uCore, Cockpit :9090, QGA |
-| 202 | `plugins` | 10.10.10.55 | uCore, Cockpit :9090, QGA |
-| 203 | `vanilla` | 10.10.10.56 | uCore, Cockpit :9090, QGA |
+| 202 | `knighted` | 10.10.10.55 | uCore, Cockpit :9090, QGA |
+| 203 | `survival` | 10.10.10.56 | uCore, Cockpit :9090, QGA |
 | 204 | `neoforge` | 10.10.10.57 | uCore, Cockpit :9090, QGA |
 | 205 | `velocity` | 10.10.10.52 | not built yet — Velocity runs here as a container |
 

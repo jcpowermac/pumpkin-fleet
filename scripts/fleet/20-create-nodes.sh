@@ -99,8 +99,8 @@ fi
 
 NODES=(
   "${VMID_LOBBY}:lobby:${IP_LOBBY}"
-  "${VMID_PLUGINS}:plugins:${IP_PLUGINS}"
-  "${VMID_VANILLA}:vanilla:${IP_VANILLA}"
+  "${VMID_KNIGHTED}:knighted:${IP_KNIGHTED}"
+  "${VMID_SURVIVAL}:survival:${IP_SURVIVAL}"
   "${VMID_NEOFORGE}:neoforge:${IP_NEOFORGE}"
 )
 
@@ -112,7 +112,7 @@ for entry in "${NODES[@]}"; do
   [[ "$name" != "$CANARY_NODE" ]] || canary_matched=1
 done
 [[ -n "${canary_matched:-}" ]] \
-  || { echo "CANARY_NODE=$CANARY_NODE matches no node in this list (lobby plugins vanilla neoforge)" >&2; exit 1; }
+  || { echo "CANARY_NODE=$CANARY_NODE matches no node in this list (lobby knighted survival neoforge)" >&2; exit 1; }
 
 # `--only lobby` rebuilds one node and leaves the others alone. Checked after the CANARY_NODE
 # guard on purpose: that guard reads the whole fleet, so a subset run neither weakens it nor
@@ -131,7 +131,7 @@ if ((${#ONLY[@]})); then
       fi
     done
     if (( ! matched )); then
-      echo "${0##*/}: no node named '$want' (this fleet: lobby plugins vanilla neoforge)" >&2
+      echo "${0##*/}: no node named '$want' (this fleet: lobby knighted survival neoforge)" >&2
       exit 2
     fi
   done
@@ -216,6 +216,17 @@ if ((!RENDER_ONLY)); then
   fi
 fi
 
+# A render directory is not a record. A node that has left the table must not leave its Ignition
+# behind for the next reviewer to diff against a live one; and an `--only` run must not delete the
+# renders of the nodes it deliberately did not touch.
+if ((${#ONLY[@]})); then
+  for entry in "${NODES[@]}"; do
+    IFS=: read -r _ name _ <<<"$entry"
+    rm -f "build/nodes/${name}.butane" "build/nodes/${name}.ign"
+  done
+else
+  rm -rf build/nodes
+fi
 mkdir -p build/nodes
 # The snippet dir is spike-era state no tracked step created: on a fresh host every
 # `cicustom` below would point at a file that is not there. After the CANARY_NODE check,

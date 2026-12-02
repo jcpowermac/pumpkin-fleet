@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import mount  # noqa: E402
+import nodes  # noqa: E402
 import proxy  # noqa: E402
 import render_quadlet  # noqa: E402
 
@@ -37,13 +38,9 @@ _spec.loader.exec_module(verify_plugins)
 IMAGES = json.loads((REPO / "containers" / "images.json").read_text())
 REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
 
-# node -> (image, podman --memory limit, JAVA_MEMORY env)
-WORKLOADS = {
-    "lobby": ("papermc", "4g", "2G"),
-    "plugins": ("papermc", "4g", "2G"),
-    "vanilla": ("fabric", "3g", "2G"),
-    "neoforge": ("neoforge", "6g", "4G"),
-}
+# What runs on this node comes from the fleet's node table: a node names a server type, and the type
+# names the image and the limits it needs (scripts/fleet/nodes.py). A node never names an image, so two
+# servers of one type cannot drift apart by a memory limit.
 
 
 def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
@@ -59,7 +56,7 @@ def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
 
 
 node = host.name
-image_name, mem, java_mem = WORKLOADS[node]
+image_name, mem, java_mem = nodes.limits_for(node)
 # --- the proxy's front door -----------------------------------------------
 # A node the fleet put behind the proxy runs with online-mode=false, so its logins are only as
 # good as the secret the proxy signed them with. Fetch it before anything that could start the

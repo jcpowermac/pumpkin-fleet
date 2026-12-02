@@ -24,9 +24,9 @@ sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import proxy as proxy_lib  # noqa: E402
 
 SSH_HOSTNAMES = {
-    "plugins": "10.10.10.55",
+    "knighted": "10.10.10.55",
     "lobby": "10.10.10.54",
-    "vanilla": "10.10.10.56",
+    "survival": "10.10.10.56",
     "neoforge": "10.10.10.57",
 }
 # The node's disks as `/dev/disk/by-id` lists them; the data disk's entry names the node.
@@ -146,15 +146,15 @@ def pushed(ops, fragment: str) -> str:
 
 
 def test_the_verify_unit_is_given_the_volume_root_and_the_container_name():
-    ops = deploy_ops("plugins")
+    ops = deploy_ops("knighted")
     unit = pushed(ops, "/etc/systemd/system/fleet-verify.service")
-    assert "--data-dir /var/srv/plugins/data " in unit
-    assert "--container plugins" in unit
-    assert "/var/srv/plugins/data/plugins" not in unit
+    assert "--data-dir /var/srv/knighted/data " in unit
+    assert "--container knighted" in unit
+    assert "/var/srv/knighted/data/plugins" not in unit
 
 
 def test_the_deploy_installs_and_enables_the_verify_timer():
-    ops = deploy_ops("plugins")
+    ops = deploy_ops("knighted")
     timer = pushed(ops, "/etc/systemd/system/fleet-verify.timer")
     assert "WantedBy=timers.target" in timer
     assert any(
@@ -167,7 +167,7 @@ def test_the_deploy_removes_expected_lists_of_images_this_node_does_not_run():
     expected-plugins.<other>.txt describes a container that no longer exists."""
     cleanups = [
         command
-        for command in commands(deploy_ops("plugins"))
+        for command in commands(deploy_ops("knighted"))
         if "expected-plugins" in command and " -delete" in command
     ]
     assert cleanups, "the deploy never removes another image's expected list"
@@ -176,7 +176,7 @@ def test_the_deploy_removes_expected_lists_of_images_this_node_does_not_run():
 
 
 def test_the_expected_list_is_the_manifest_declaration():
-    assert pushed(deploy_ops("plugins"), "/etc/fleet/expected-plugins.papermc.txt").split() == [
+    assert pushed(deploy_ops("knighted"), "/etc/fleet/expected-plugins.papermc.txt").split() == [
         "LuckPerms.jar",
         "ViaBackwards.jar",
         "ViaRewind.jar",
@@ -186,26 +186,26 @@ def test_the_expected_list_is_the_manifest_declaration():
 
 
 # --- the world disk (Review Focus 6) ----------------------------------------------
-DATA_DEV = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_plugins"
+DATA_DEV = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_knighted"
 
 
 def test_the_data_volume_is_a_mount_unit_and_never_an_fstab_line():
-    ops = deploy_ops("plugins")
-    unit = pushed(ops, "/etc/systemd/system/var-srv-plugins-data.mount")
+    ops = deploy_ops("knighted")
+    unit = pushed(ops, "/etc/systemd/system/var-srv-knighted-data.mount")
     assert f"What={DATA_DEV}" in unit
-    assert "Where=/var/srv/plugins/data" in unit
+    assert "Where=/var/srv/knighted/data" in unit
     assert "Type=xfs" in unit
     assert not any("fstab" in command for command in commands(ops)), commands(ops)
-    assert any("systemctl enable --now var-srv-plugins-data.mount" in c for c in commands(ops))
+    assert any("systemctl enable --now var-srv-knighted-data.mount" in c for c in commands(ops))
 
 
 def test_a_blank_device_is_formatted_and_a_used_one_is_not():
-    formatted = [c for c in commands(deploy_ops("plugins")) if "mkfs.xfs" in c]
+    formatted = [c for c in commands(deploy_ops("knighted")) if "mkfs.xfs" in c]
     assert formatted == [f"test -b {DATA_DEV} && sudo mkfs.xfs {DATA_DEV}"]
     # A world already on the volume is the normal redeploy: nothing touches it.
     reused = [
         command
-        for command in commands(deploy_ops("plugins", blkid=f"DEVNAME={DATA_DEV}\nUUID=1234\nTYPE=xfs\n"))
+        for command in commands(deploy_ops("knighted", blkid=f"DEVNAME={DATA_DEV}\nUUID=1234\nTYPE=xfs\n"))
         if "mkfs.xfs" in command
     ]
     assert reused == []
@@ -214,18 +214,18 @@ def test_a_blank_device_is_formatted_and_a_used_one_is_not():
 def test_a_device_holding_another_filesystem_is_refused_not_formatted():
     """Formatting over an ext4 device would destroy whatever is on it, so the deploy stops."""
     with pytest.raises(SystemExit) as refused:
-        deploy_ops("plugins", blkid=f"DEVNAME={DATA_DEV}\nUUID=1234\nTYPE=ext4\n")
+        deploy_ops("knighted", blkid=f"DEVNAME={DATA_DEV}\nUUID=1234\nTYPE=ext4\n")
     assert "ext4" in str(refused.value) and "not xfs" in str(refused.value)
 
 
 def test_a_world_still_on_the_os_disk_stops_the_deploy_before_the_mount():
     """Mounting an unused zvol over a non-empty /var/srv/<node>/data would hide that world."""
-    ops = commands(deploy_ops("plugins"))
+    ops = commands(deploy_ops("knighted"))
     guard = next(i for i, c in enumerate(ops) if "25-migrate-data.sh" in c)
-    assert "mountpoint -q /var/srv/plugins/data" in ops[guard]
+    assert "mountpoint -q /var/srv/knighted/data" in ops[guard]
     assert ops[guard].index("mountpoint") < ops[guard].index("ls -A")
-    unit = next(i for i, c in enumerate(ops) if "var-srv-plugins-data.mount" in c and "base64 -d" in c)
-    mount = next(i for i, c in enumerate(ops) if "systemctl enable --now var-srv-plugins-data.mount" in c)
+    unit = next(i for i, c in enumerate(ops) if "var-srv-knighted-data.mount" in c and "base64 -d" in c)
+    mount = next(i for i, c in enumerate(ops) if "systemctl enable --now var-srv-knighted-data.mount" in c)
     # The unit is installed first (25-migrate-data.sh reads the device out of it) and the
     # guard runs before the mount can hide what it is guarding.
     assert unit < guard < mount
@@ -237,8 +237,8 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
     without ever reaching systemctl. A check that only reads the emitted string cannot tell a
     refusal from `[ -n "$(ls -A …)" ]`, which reads an unreadable dir as an empty one."""
     mount_command = next(
-        c for c in commands(deploy_ops("plugins"))
-        if "systemctl enable --now var-srv-plugins-data.mount" in c
+        c for c in commands(deploy_ops("knighted"))
+        if "systemctl enable --now var-srv-knighted-data.mount" in c
     )
     stubs, calls = tmp_path / "bin", tmp_path / "systemctl.log"
     stubs.mkdir()
@@ -251,7 +251,7 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
 
     def run(data_dir: Path):
         calls.unlink(missing_ok=True)
-        command = mount_command.replace("/var/srv/plugins/data", str(data_dir))
+        command = mount_command.replace("/var/srv/knighted/data", str(data_dir))
         done = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True)
         return done, (calls.read_text() if calls.exists() else "")
 
@@ -259,7 +259,7 @@ def test_the_mount_command_refuses_to_mount_over_a_world(tmp_path):
     empty.mkdir()
     ok, called = run(empty)
     assert ok.returncode == 0, ok.stderr
-    assert "enable --now var-srv-plugins-data.mount" in called, "the normal first mount must still happen"
+    assert "enable --now var-srv-knighted-data.mount" in called, "the normal first mount must still happen"
 
     world = tmp_path / "world"
     world.mkdir()
@@ -288,7 +288,7 @@ def test_a_blank_device_is_formatted_before_the_unmigrated_world_guard():
     """The only order that protects a world: the zvol is formatted first, so the guard can
     refuse and 25-migrate-data.sh then finds a filesystem to mount. Formatted after the
     guard, the migration dies in `mount` with "wrong fs type, bad option, bad superblock"."""
-    ops = commands(deploy_ops("plugins"))
+    ops = commands(deploy_ops("knighted"))
     formatted = next(i for i, c in enumerate(ops) if "mkfs.xfs" in c)
     guard = next(i for i, c in enumerate(ops) if "25-migrate-data.sh" in c)
     assert formatted < guard, ops
@@ -298,7 +298,7 @@ def test_a_partition_table_with_no_filesystem_is_refused_not_formatted():
     """`blkid` reports PTTYPE but no TYPE for a partitioned device: in use, not blank."""
     blkid = f"DEVNAME={DATA_DEV}\nPTTYPE=gpt\nPTUUID=1234\n"
     with pytest.raises(SystemExit) as refused:
-        deploy_ops("plugins", blkid=blkid)
+        deploy_ops("knighted", blkid=blkid)
     assert "partition-table" in str(refused.value) and "not xfs" in str(refused.value)
 
 
@@ -306,7 +306,7 @@ def test_the_fleet_lib_exists_before_anything_is_written_into_it():
     """The reboot window is the last block now, so its `mkdir -p /usr/local/lib/fleet` cannot
     be what creates the directory the plugin check writes verify-plugins.py into: `tee` into a
     missing directory fails a fresh node's first deploy."""
-    ops = commands(deploy_ops("plugins"))
+    ops = commands(deploy_ops("knighted"))
     mkdir = next(i for i, c in enumerate(ops) if "mkdir -p /usr/local/lib/fleet" in c)
     pushes = [i for i, c in enumerate(ops) if "/usr/local/lib/fleet" in c and "base64 -d" in c]
     assert pushes, ops
@@ -316,14 +316,14 @@ def test_the_fleet_lib_exists_before_anything_is_written_into_it():
 def test_the_reboot_timer_is_the_last_thing_the_deploy_does():
     """`Persistent=true` with no stamp makes the first elapse due immediately, so a deploy
     that installed the timer before its firewall/verify steps could be rebooted mid-run."""
-    ops = commands(deploy_ops("plugins"))
+    ops = commands(deploy_ops("knighted"))
     enabled = next(i for i, c in enumerate(ops) if "enable --now fleet-reboot.timer" in c)
     assert enabled == len(ops) - 1, ops[enabled + 1 :]
 
 
 def test_the_deploy_proves_the_gate_before_it_can_fire():
     """A gate that only ever runs from the timer is unproven until it reboots something."""
-    ops = commands(deploy_ops("plugins"))
+    ops = commands(deploy_ops("knighted"))
     dry = next(i for i, c in enumerate(ops) if "reboot-gate.py --dry-run" in c)
     enabled = next(i for i, c in enumerate(ops) if "enable --now fleet-reboot.timer" in c)
     assert dry < enabled, ops
@@ -333,7 +333,7 @@ def test_the_mounted_device_must_be_the_one_the_unit_names():
     """The unit file can be rewritten while the active mount stays on the old device: the
     deploy would report success and the node would come back on the wrong disk at next boot."""
     check = next(
-        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /var/srv/plugins/data" in c
+        c for c in commands(deploy_ops("knighted")) if "findmnt -no SOURCE /var/srv/knighted/data" in c
     )
     assert f"readlink -f {DATA_DEV}" in check, check
 
@@ -345,7 +345,7 @@ def run_device_check(tmp_path, findmnt_source: str, unit_device_resolves_to: str
     the unit names — so a string comparison between the two fails on every healthy node.
     """
     check = next(
-        c for c in commands(deploy_ops("plugins")) if "findmnt -no SOURCE /var/srv/plugins/data" in c
+        c for c in commands(deploy_ops("knighted")) if "findmnt -no SOURCE /var/srv/knighted/data" in c
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -390,7 +390,7 @@ def test_the_panel_port_follows_the_image_in_both_directions():
     longer does — lobby learned the second half the hard way when it moved off an OPanel image
     and the permanent rule stayed behind with nothing listening. Today only `neoforge` lacks
     the plugin (upstream builds no NeoForge jar for this MC), so it is the close case."""
-    for node in ("lobby", "plugins", "vanilla"):
+    for node in ("lobby", "knighted", "survival"):
         cmds = commands(deploy_ops(node))
         assert any("--add-port=3000/tcp" in c for c in cmds), node
         assert not any("--remove-port=3000/tcp" in c for c in cmds), node
@@ -407,9 +407,9 @@ def test_the_panel_port_follows_the_image_in_both_directions():
 def test_the_deploy_asserts_the_mount_is_active_before_it_starts_the_container():
     """Fix 4(b): the unit's ConditionPathIsMountPoint is the boot-time guard; this is the
     deploy-time one, and it names the failure instead of letting Paper create a new world."""
-    ops = commands(deploy_ops("plugins"))
-    asserted = next(i for i, c in enumerate(ops) if "is-active --quiet var-srv-plugins-data.mount" in c)
-    started = next(i for i, c in enumerate(ops) if "--user start plugins.service" in c)
+    ops = commands(deploy_ops("knighted"))
+    asserted = next(i for i, c in enumerate(ops) if "is-active --quiet var-srv-knighted-data.mount" in c)
+    started = next(i for i, c in enumerate(ops) if "--user start knighted.service" in c)
     assert asserted < started, ops
     assert "generate a new world" in ops[asserted]
 
@@ -418,16 +418,16 @@ def test_an_inactive_unit_reports_its_condition_and_the_mount_state_together():
     """`start` on a unit whose Condition* is unmet does not fail — it *skips*, and the deploy
     used to end green over a server that never started. So after the start, an inactive unit
     is a failure that hands the operator the condition and the mount state at once."""
-    ops = commands(deploy_ops("plugins"))
-    started = next(i for i, c in enumerate(ops) if "systemctl --user start plugins.service" in c)
+    ops = commands(deploy_ops("knighted"))
+    started = next(i for i, c in enumerate(ops) if "systemctl --user start knighted.service" in c)
     diagnosed = next(
-        i for i, c in enumerate(ops) if "is-active --quiet plugins.service" in c and "Condition" in c
+        i for i, c in enumerate(ops) if "is-active --quiet knighted.service" in c and "Condition" in c
     )
     assert started < diagnosed, ops
     command = ops[diagnosed]
-    assert "var-srv-plugins-data.mount" in command, command
-    assert "mountpoint -q /var/srv/plugins/data" in command, command
-    assert "journalctl --user -u plugins.service" in command, command
+    assert "var-srv-knighted-data.mount" in command, command
+    assert "mountpoint -q /var/srv/knighted/data" in command, command
+    assert "journalctl --user -u knighted.service" in command, command
     assert command.rstrip().endswith("exit 1"), command
 
 
@@ -436,11 +436,11 @@ def test_the_pin_is_used_verbatim_when_no_by_id_entry_names_the_node():
     node-name match can recognise: the operator's pin is what the mount unit must name."""
     slot = "scsi-0QEMU_QEMU_HARDDISK_drive-scsi1"
     pinned = deploy_ops(
-        "plugins",
+        "knighted",
         pin_dev=f"/dev/disk/by-id/{slot}",
         by_id=f"scsi-0QEMU_QEMU_HARDDISK_drive-scsi0\n{slot}\n",
     )
-    unit = pushed(pinned, "/etc/systemd/system/var-srv-plugins-data.mount")
+    unit = pushed(pinned, "/etc/systemd/system/var-srv-knighted-data.mount")
     assert f"What=/dev/disk/by-id/{slot}" in unit, unit
     assert f"test -b /dev/disk/by-id/{slot} && sudo mkfs.xfs /dev/disk/by-id/{slot}" in commands(
         pinned
@@ -448,9 +448,9 @@ def test_the_pin_is_used_verbatim_when_no_by_id_entry_names_the_node():
 
 
 def test_the_deploy_fails_when_the_volume_is_not_mounted():
-    checks = [c for c in commands(deploy_ops("plugins")) if "is not a mountpoint" in c]
-    assert checks, commands(deploy_ops("plugins"))
-    assert f"mountpoint -q /var/srv/plugins/data" in checks[0]
+    checks = [c for c in commands(deploy_ops("knighted")) if "is not a mountpoint" in c]
+    assert checks, commands(deploy_ops("knighted"))
+    assert f"mountpoint -q /var/srv/knighted/data" in checks[0]
     assert "exit 1" in checks[0]
 
 
@@ -463,7 +463,7 @@ def test_the_deploy_fails_when_the_volume_is_not_mounted():
 
 
 def test_a_proxied_node_gets_the_secret_and_the_online_mode_mirror():
-    unit = pushed(deploy_ops("plugins", proxy_nodes=["plugins"]), "/plugins.container")
+    unit = pushed(deploy_ops("knighted", proxy_nodes=["knighted"]), "/knighted.container")
     assert "Environment=VELOCITY_SECRET=deadbeef" in unit, unit
     assert "Environment=PROXY_ONLINE_MODE=true" in unit
 
@@ -471,14 +471,14 @@ def test_a_proxied_node_gets_the_secret_and_the_online_mode_mirror():
 def test_the_online_mode_mirror_is_the_proxy_value_not_the_backends():
     """proxies.velocity.online-mode describes how *the proxy* authenticates players; the
     backend's own server.properties is the one that goes false."""
-    unit = pushed(deploy_ops("plugins", proxy_nodes=["plugins"]), "/plugins.container")
+    unit = pushed(deploy_ops("knighted", proxy_nodes=["knighted"]), "/knighted.container")
     assert proxy_lib.proxy_online_mode() == "true"
     assert f"Environment=PROXY_ONLINE_MODE={proxy_lib.proxy_online_mode()}" in unit
 
 
 def test_an_unproxied_node_is_left_exactly_as_it_is_today():
-    ops = deploy_ops("plugins", proxy_nodes=[])
-    unit = pushed(ops, "/plugins.container")
+    ops = deploy_ops("knighted", proxy_nodes=[])
+    unit = pushed(ops, "/knighted.container")
     assert "VELOCITY_SECRET" not in unit
     assert "PROXY_ONLINE_MODE" not in unit
     assert not any("VELOCITY_SECRET" in command for command in commands(ops))
@@ -489,10 +489,10 @@ def test_a_proxied_node_whose_secret_cannot_be_read_is_never_started():
     not started, and the pin that put it in this position."""
     emitted: list = []
     with pytest.raises(SystemExit) as exc:
-        deploy_ops("plugins", proxy_nodes=["plugins"], secret=None, collected=emitted)
+        deploy_ops("knighted", proxy_nodes=["knighted"], secret=None, collected=emitted)
     text = " ".join(str(arg) for arg in exc.value.args)
     assert "10.10.10.52" in text, text
-    assert "plugins" in text and "not started" in text, text
+    assert "knighted" in text and "not started" in text, text
     assert "PROXY_NODES" in text, text
     started = [kwargs["commands"] for _, kwargs in emitted if "start" in kwargs["commands"]]
     assert not [c for c in started if "systemctl --user start" in c], started

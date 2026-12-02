@@ -24,7 +24,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import mount  # noqa: E402
 
-NODES = [("201", "lobby"), ("202", "plugins"), ("203", "vanilla"), ("204", "neoforge")]
+NODES = [("201", "lobby"), ("202", "knighted"), ("203", "survival"), ("204", "neoforge")]
 BY_ID = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_lobby"
 # What a guest really sees for a host zvol attached as scsi1: slot-derived, no node name.
 SLOT = "scsi-0QEMU_QEMU_HARDDISK_drive-scsi1"
@@ -206,7 +206,7 @@ def test_data_disk_attach_is_a_host_zvol(pve):
     assert result.returncode == 0, result.stderr
     assert "--scsi1 /dev/zvol/pool/mcdata/lobby" in result.stdout
     assert "pool:vm-201-disk-1" not in result.stdout
-    for node in ("lobby", "plugins", "vanilla", "neoforge"):
+    for node in ("lobby", "knighted", "survival", "neoforge"):
         # -p: `zfs create` does not create a missing parent, and a fresh host has no
         # pool/mcdata. Without it the first real run aborts under set -e.
         assert f"zfs create -p -V 40G pool/mcdata/{node}" in result.stdout
@@ -243,12 +243,12 @@ def test_a_real_run_twice_is_a_noop_the_second_time(pve):
 def test_an_existing_zvol_with_a_world_on_it_is_left_alone(pve):
     """The rebuild case: the VM is gone, the world is not, and it is reattached as it was."""
     state = pve.read_state()
-    state["datasets"] = ["pool/mcdata", "pool/mcdata/plugins"]
+    state["datasets"] = ["pool/mcdata", "pool/mcdata/knighted"]
     pve.write_state(state)
     result = ensure_data_disks(pve, "--dry-run")
     assert result.returncode == 0, result.stderr
-    assert "zfs create -p -V 40G pool/mcdata/plugins" not in result.stdout
-    assert "--scsi1 /dev/zvol/pool/mcdata/plugins" in result.stdout
+    assert "zfs create -p -V 40G pool/mcdata/knighted" not in result.stdout
+    assert "--scsi1 /dev/zvol/pool/mcdata/knighted" in result.stdout
 
 
 def test_scsi1_backed_by_something_else_is_refused(pve):
@@ -287,7 +287,7 @@ def test_a_zfs_error_that_is_not_a_missing_dataset_is_still_a_refusal(pve):
     """A pool that will not open (imported read-only, a damaged root) answers, and says
     something other than "does not exist": that is not a licence to create over it."""
     state = pve.read_state()
-    state["datasets_error"] = "cannot open 'pool/mcdata/plugins': I/O error"
+    state["datasets_error"] = "cannot open 'pool/mcdata/knighted': I/O error"
     pve.write_state(state)
 
     result = ensure_data_disks(pve, "--dry-run")
@@ -652,7 +652,7 @@ def test_migration_names_the_old_tree_when_the_mount_fails(node):
 def test_migration_rejects_a_node_name_that_is_not_a_fleet_node(node):
     result = migrate(node, name="../lobby")
     assert result.returncode == 2
-    assert "lobby plugins vanilla neoforge" in result.stderr, result.stderr
+    assert "lobby knighted survival neoforge" in result.stderr, result.stderr
     assert node.call_log() == ""
 
 
@@ -868,13 +868,13 @@ def test_create_nodes_refuses_a_node_whose_data_dir_is_mounted_from_another_devi
     state = pve.read_state()
     for vmid, node in NODES:
         state["vms"][vmid]["scsi1"] = f"/dev/zvol/pool/mcdata/{node}"
-    state["mounted"] = [node for _, node in NODES if node != "vanilla"]
-    state["mounted_other"] = ["vanilla"]
+    state["mounted"] = [node for _, node in NODES if node != "survival"]
+    state["mounted_other"] = ["survival"]
     pve.write_state(state)
 
     result = create_nodes(pve, tmp_path)
     assert result.returncode != 0, result.stdout
-    assert "203 (vanilla)" in result.stderr, result.stderr
+    assert "203 (survival)" in result.stderr, result.stderr
     log = pve.call_log()
     assert "qm destroy" not in log and "qm stop" not in log, log
 
@@ -906,7 +906,7 @@ def test_create_nodes_refuses_a_node_whose_world_is_not_proven_on_its_zvol(pve, 
     for vmid, node in NODES:
         state["vms"][vmid]["scsi1"] = f"/dev/zvol/pool/mcdata/{node}"
     # Attached, but only 203 has ever been migrated: the other three worlds are on scsi0.
-    state["mounted"] = ["vanilla"]
+    state["mounted"] = ["survival"]
     pve.write_state(state)
 
     result = create_nodes(pve, tmp_path)
@@ -914,7 +914,7 @@ def test_create_nodes_refuses_a_node_whose_world_is_not_proven_on_its_zvol(pve, 
     err = result.stderr
     assert "REFUSE" in err, err
     for vmid, node in NODES:
-        if node == "vanilla":
+        if node == "survival":
             assert f"{vmid} ({node})" not in err, err
         else:
             assert f"{vmid} ({node})" in err, err
@@ -952,8 +952,8 @@ def test_create_nodes_accepts_a_migrated_node_that_is_not_mounted_yet(pve, tmp_p
     state = pve.read_state()
     for vmid, node in NODES:
         state["vms"][vmid]["scsi1"] = f"/dev/zvol/pool/mcdata/{node}"
-    state["mounted"] = ["lobby", "plugins", "neoforge"]
-    state["pre_zvol"] = ["vanilla"]
+    state["mounted"] = ["lobby", "knighted", "neoforge"]
+    state["pre_zvol"] = ["survival"]
     pve.write_state(state)
 
     result = create_nodes(pve, tmp_path)

@@ -21,13 +21,19 @@ and plans this repo implements.
 
 | VMID | Name | IP | Workload | Image | Image channel |
 |---|---|---|---|---|---|
-| 201 | `lobby` | 10.10.10.54 | Paper, 4 g / 2 G heap | `papermc` | `stable` |
-| 202 | `plugins` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
-| 203 | `vanilla` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
+| 201 | `lobby` | 10.10.10.54 | Fabric + OPanel, 3 g / 2 G — the server a player lands on (`PROXY_TRY`) | `fabric` | `stable` |
+| 202 | `knighted` | 10.10.10.55 | Paper, 4 g / 2 G heap — **canary** | `papermc` | `stable-next` |
+| 203 | `survival` | 10.10.10.56 | Fabric + OPanel, 3 g / 2 G | `fabric` | `stable` |
 | 204 | `neoforge` | 10.10.10.57 | NeoForge, 6 g / 4 G | `neoforge` | `stable` |
 | 205 | `velocity` | 10.10.10.52 | proxy, 2 g container / 1 G heap — `scripts/fleet/30-create-proxy.sh` creates it, `tasks/proxy.py` deploys it, **no data zvol** | `velocity` | `stable` |
 | 150 | `authentik` (LXC) | 10.10.10.53 | identity: LDAP for node logins, Cockpit | | |
 | 190 | `ucore-golden` | 10.10.10.99 | reference VM. **Never clone a booted FCOS VM** (spike-notes §5) | | |
+
+What runs where is data: `scripts/fleet/nodes.py` maps each node to a **server type**, and the type
+names the image and the container limits. A node never names an image, so `lobby` and `survival` —
+both `fabric` — cannot drift apart by a memory limit. The names in this table are checked against the
+inventory, the two create scripts, the proxy topology and `configs/pins.env` by
+`tests/test_node_lists_agree.py`.
 
 Registry: `ghcr.io/jcpowermac/pumpkin-fleet/<image>:<version>` (server images) and
 `ghcr.io/jcpowermac/pumpkin-os` (the node OS). There is **no `latest` tag for a server image**
@@ -63,8 +69,8 @@ flowchart TB
     subgraph VMS["KVM game VMs — uCore (FCOS/OSTree), immutable OS"]
       direction TB
       V201["201 lobby 10.10.10.54"]
-      V202["202 plugins 10.10.10.55<br/>canary"]
-      V203["203 vanilla 10.10.10.56"]
+      V202["202 knighted 10.10.10.55<br/>canary"]
+      V203["203 survival 10.10.10.56"]
       V204["204 neoforge 10.10.10.57"]
     end
   end
@@ -280,7 +286,7 @@ opened or a resolution problem). A PR you merge is a bump you reviewed.
 ### 5.3 Deploy / converge a node
 
 ```bash
-uv run pyinfra inventory/hosts.py --limit plugins tasks/gameserver.py   # one node
+uv run pyinfra inventory/hosts.py --limit knighted tasks/gameserver.py   # one node
 uv run pyinfra inventory/hosts.py --group game_nodes tasks/gameserver.py # all four
 uv run pyinfra inventory/hosts.py tasks/ping.py                          # connectivity gate
 ```
@@ -328,8 +334,9 @@ human decision, not something CI does on its own.
 
 ### 5.7 Give a node its world disk (once per node)
 
-Follow §4.5 exactly, in that order. The current fleet state: 201 and 203 still have their worlds
-on `scsi0`; 202 is empty and is the canary, so it is the right node to prove the order on first.
+Follow §4.5 exactly, in that order. Fleet state measured 2026-12-01: `201`'s world is on its zvol
+(`/var/srv/lobby/data` is a mountpoint), and `202`-`204` do not exist yet, so their first deploy
+starts with nothing to migrate.
 
 ### 5.8 Migrate an existing world
 
@@ -373,9 +380,9 @@ pin line plus deploys — nothing is hand-edited on a node.
 run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10:
 
 ```bash
-uv run pyinfra inventory/hosts.py --limit plugins tasks/gameserver.py
+uv run pyinfra inventory/hosts.py --limit knighted tasks/gameserver.py
 python3 scripts/mc-ping.py 10.10.10.52 24587      # through the proxy
-ssh core@10.10.10.55 'grep -E "^online-mode=" /srv/plugins/data/server.properties'
+ssh core@10.10.10.55 'grep -E "^online-mode=" /srv/knighted/data/server.properties'
 ```
 
 A listed node **refuses to deploy** when the proxy's secret cannot be read (`tasks/gameserver.py`
@@ -480,6 +487,7 @@ Then `podman logs --since 5m <node> | grep -i opanel` should show the version yo
 | `scripts/fleet/35-create-edge.sh [--dry-run]` | laptop | create the edge LXC 106 (unprivileged traefik on `.10`, sha256-verified pinned binary, sshd removed); **never destroys**, and fails unless `unprivileged`/`onboot`/no-`nesting`/no-mount all hold |
 | `scripts/fleet/40-deploy-edge.sh [--with-routers] [--staging] [--dry-run]` | laptop | push `configs/traefik/` onto 106, restart-and-verify with rollback (3.8's CLI has no `validate`); the ACME address is read from CT 150, never from the repo |
 | `scripts/fleet/proxy.py` | imported | the proxy topology from `configs/pins.env`: bind, `[servers]`, `try`, proxied nodes, the forwarding secret's path |
+| `scripts/fleet/nodes.py` | imported | the node table: each node's **server type**, and each type's image and container limits |
 | `scripts/mc-ping.py [host] [port]` | anywhere | real Minecraft status ping; exit 0 answered, 1 silent, 2 unparseable |
 | `scripts/spike/*` + `make spike` | laptop | the original single-VM spike; `50-verify.sh` is non-destructive |
 | `tasks/gameserver.py`, `tasks/verify.py`, `tasks/ping.py` | laptop via pyinfra | deploy, verify, connectivity |
@@ -609,7 +617,7 @@ listeners instead of twenty-two, and every certificate renews without you.
 - **channel tag** — `stable` (fleet) or `stable-next` (canary 202). The only moving server tags.
 - **`-pN`** — plugin revision suffix on a server version tag. Changing a plugin bumps it; a
   version tag never changes bytes.
-- **canary node** — `CANARY_NODE` in `configs/pins.env` (`plugins`, 202). The only node on the
+- **canary node** — `CANARY_NODE` in `configs/pins.env` (`knighted`, 202). The only node on the
   pre-promotion channels, both server and OS.
 - **world disk** — `pool/mcdata/<node>`, a host-owned zvol attached as `scsi1`, mounted at
   `/srv/<node>/data`, bind-mounted to `/data` in the container.
