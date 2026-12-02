@@ -74,10 +74,11 @@ servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.
   (operations.md §5.3). Prove server images on real hardware with `scripts/fleet/45-prove-release.sh`:
   it builds a throwaway VM, boots every game server in it, and destroys it (§5.5).
 - **The nodes are x86_64; the laptop is arm64.** A container proof run locally proves the
-  manifest wiring and nothing about the fleet's architecture. Prove a server image by running it
-  on a node (`podman run` a throwaway container with its own volume and port — no risk to the
-  live one) or in a scratch pve3 VM; `podman build --platform linux/amd64` + emulated run is the
-  last resort because it is minutes-slow per boot.
+  manifest wiring and nothing about the fleet's architecture. `scripts/fleet/45-prove-release.sh`
+  is the way to prove a build: it makes a scratch pve3 VM, boots every game image in it, and
+  deletes it (§5.5). Ad-hoc `podman run` of a throwaway container on a node still works and risks
+  nothing to the live one, but it is the manual version of that script. `podman build --platform
+  linux/amd64` + emulated run is the last resort: minutes-slow per boot.
 - **Grep as `core` fails silently** (`Permission denied` → empty output reads as
   "line absent"). Use `sudo grep` on `/etc/ssh/**`, `/etc/sssd/**`, systemd units.
 - **`PROXY_NODES` in `configs/pins.env` is the pin that decides who is behind the proxy.** A
