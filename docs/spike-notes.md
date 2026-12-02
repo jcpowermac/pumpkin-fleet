@@ -1068,3 +1068,39 @@ SoulFire 2.10.10 (the latest release, 2026-12-01) with `--help` and the official
   identically against Fabric+FPL and against Paper, and with `--forwarding-bypass-player-address` set.
   So SoulFire can drive a backend **only when that backend does not require forwarding** (verified:
   it joins a plain offline Paper in seconds). Upstream has no issue for it and no newer release.
+
+## 38. Building a bot perf target: four walls, and the metric that needed no plugin
+
+Measured 2026-12-02 while sizing the nodes (results in capacity doc §12). A load target has to be a
+server that does **not** require forwarding (§37), and making one on a fleet-shaped VM hit:
+
+1. **The entrypoint will not let the server be offline.** With no `VELOCITY_SECRET` the Paper entrypoint
+   leaves `online-mode=true` — deliberate, an offline backend with nothing signing logins admits any name
+   a client claims — so SoulFire's offline accounts get refused. For a throwaway bot target, bypass it:
+   `Entrypoint=/bin/sh` plus a script that writes `server.properties` with `online-mode=false`. A fleet
+   node must never be run that way.
+2. **Quadlet `Exec=` cannot hold a shell script.** My inline
+   `Exec=-c printf '...' > /data/server.properties; exec java ...` failed to *create* the container over
+   and over, with nothing in the journal but `start-limit-hit`. Fix: keep the script in a file and bind
+   mount it (`Volume=/var/home/core/perf/start.sh:/scripts/start.sh:ro,Z`, `Exec=/scripts/start.sh`).
+   Also: `/var/srv` is root-owned, so a bind source for a throwaway goes in `~`, not `/var/srv`.
+3. **The prove VM (191) is not a node.** `tasks/gameserver.py` runs `loginctl enable-linger core`; the
+   prove script does not, so a `podman run -d` container read "Up" for the whole session and then
+   `Exited (143)` — the quadlet unit is a *user* service, so without linger it dies with the session
+   (§16). And firewalld blocks `25565`/`25575` from outside: `45-prove-release.sh` pings from **inside**
+   the guest, so nothing ever needed those ports open, and "Connection refused" from the laptop means the
+   firewall, not a dead server. Run it as a quadlet unit + `enable-linger` + two `--add-port` rules.
+4. **SoulFire's own heap is the bot budget**, not the server's: ≈150 MB per bot. `-Xmx1g` died with
+   `OutOfMemoryError: Java heap space` at the 5th join. 40 bots want `-Xmx6g`, 60 more `-Xmx7g`.
+
+Because that target is deliberately insecure (offline mode, empty whitelist, RCON on), it does not
+survive the session: `qm destroy 191 --purge` at the end, and a rerun starts from
+`scripts/fleet/45-prove-release.sh --keep`. Do not leave VM 191 defined with `perf-k.service` enabled.
+
+The metric was free: spark has **no plugin build on Modrinth** (only neoforge/fabric/forge, and their
+`game_versions` stop at 26.1), but Paper 26.3 answers `/mspt` over RCON — `enable-rcon=true`, port 25575
+— giving avg/min/max ms of a 50 ms tick budget, which is the whole TPS question. `podman update
+--cpus=N` re-caps a *running* container, so a CPU sweep needs no restart and no bot rejoin.
+
+And `gc.log` lies to a naive grep: the biggest `...ms` in the file was **1404 ms** from a *concurrent*
+phase, while the worst real stop-the-world pause was **140 ms**. Filter on lines containing `Pause`.

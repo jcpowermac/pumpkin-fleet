@@ -1,0 +1,214 @@
+[14:52:31] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.20.1
+[14:52:31] [main/INFO]: Mappings not present!
+[14:52:32] [ForkJoinPool-1-worker-3/WARN]: Mod org_cloudburstmc_netty_netty-transport-common uses the version 2.0.0.CR6-SNAPSHOT which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'CR6'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[14:52:32] [ForkJoinPool-1-worker-7/WARN]: Mod org_cloudburstmc_netty_netty-transport-nethernet uses the version 2.0.0.CR6-20261030.131938-23 which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'CR6'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[14:52:33] [main/INFO]: Loading 75 mods:
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- java 25
+	- minecraft 26.3
+	- soulfire 2.10.10
+	   |-- com_ezylang_evalex 3.8.0
+	   |-- viafabricplus 5.1.4-SNAPSHOT
+	   |    |-- com_seedfinding_mc_biome 1.171.1
+	   |    |-- com_seedfinding_mc_core 1.210.0
+	   |    |-- com_seedfinding_mc_math 1.171.0
+	   |    |-- com_seedfinding_mc_noise 1.171.1
+	   |    |-- com_seedfinding_mc_seed 1.171.2
+	   |    |-- com_viaversion_viaaprilfools-common 4.2.4-SNAPSHOT
+	   |    |-- com_viaversion_viabackwards-common 5.12.3-SNAPSHOT
+	   |    |-- com_viaversion_viaversion-common 5.12.3-SNAPSHOT
+	   |    |-- de_florianreuth_classic4j 2.3.1
+	   |    |-- fabric-api-base 2.0.6+fcdff87f5d
+	   |    |-- fabric-command-api-v2 3.1.2+fcdff87f5d
+	   |    |-- fabric-lifecycle-events-v1 4.1.9+ffef5f675d
+	   |    |-- fabric-networking-api-v1 6.4.0+a21c9eb65d
+	   |    |-- fabric-particles-v1 5.0.27+3434d6d95d
+	   |    |-- fabric-registry-sync-v0 8.0.4+1ca9f6365d
+	   |    |-- fabric-resource-loader-v0 3.3.27+4fc5413f5d
+	   |    |-- fabric-resource-loader-v1 3.1.0+5af7744b5d
+	   |    |-- net_lenni0451_commons_unchecked 1.9.2
+	   |    |-- net_lenni0451_reflect 1.6.4
+	   |    |-- net_raphimc_vialegacy 3.1.1-SNAPSHOT
+	   |    \-- viafabricplus-api 5.1.4-SNAPSHOT
+	   \-- viafabricplus-bedrock 1.2.1-StackAnvil
+	        |-- com_fasterxml_jackson_core_jackson-annotations 2.22
+	        |-- com_fasterxml_jackson_core_jackson-core 2.22.3
+	        |-- com_fasterxml_jackson_core_jackson-databind 2.22.3
+	        |-- com_google_code_gson_gson 2.13.2
+	        |-- com_google_errorprone_error_prone_annotations 2.41.0
+	        |-- com_microsoft_signalr_messagepack_signalr-messagepack 9.0.4
+	        |-- com_microsoft_signalr_signalr 9.0.4
+	        |-- com_squareup_okhttp3_okhttp 4.12.0
+	        |-- com_squareup_okio_okio-jvm 3.6.0
+	        |-- com_vdurmont_semver4j 3.1.0
+	        |-- com_viaversion_mcstructs_dialog 5-3.2.2-20251210.004302-1
+	        |-- com_viaversion_mcstructs_registry 5-3.2.2-SNAPSHOT
+	        |-- commons-codec_commons-codec 1.19.0
+	        |-- commons-io_commons-io 2.20.0
+	        |-- dev_kastle_netty_netty-transport-raknet 1.7.0
+	        |-- dev_opencollab_libdatachannel-java 0.24.6.0-SNAPSHOT
+	        |-- dev_opencollab_libdatachannel-java-arch-detect 0.24.6.0-20261029.091642-10
+	        |-- io_jsonwebtoken_jjwt-api 0.13.0
+	        |-- io_jsonwebtoken_jjwt-gson 0.13.0
+	        |-- io_jsonwebtoken_jjwt-impl 0.13.0
+	        |-- io_reactivex_rxjava3_rxjava 3.0.11
+	        |-- net_jodah_expiringmap 0.5.10
+	        |-- net_lenni0451_commons_gson 1.9.2
+	        |-- net_lenni0451_commons_httpclient 1.9.2
+	        |-- net_lenni0451_mcstructs-bedrock_forms 2.0.1
+	        |-- net_lenni0451_mcstructs-bedrock_text 2.0.1
+	        |-- net_raphimc_minecraftauth 5.0.3-SNAPSHOT
+	        |-- net_raphimc_viabedrock 0.0.32-StackAnvil
+	        |-- org_apache_commons_commons-compress 1.28.0
+	        |-- org_apache_commons_commons-lang3 3.18.0
+	        |-- org_bitbucket_b_c_jose4j 0.9.6
+	        |-- org_cloudburstmc_netty_netty-transport-common 2.0.0.CR6-SNAPSHOT
+	        |-- org_cloudburstmc_netty_netty-transport-nethernet 2.0.0.CR6-20261030.131938-23
+	        |-- org_jetbrains_annotations 13.0
+	        |-- org_jetbrains_kotlin_kotlin-stdlib 1.9.10
+	        |-- org_jetbrains_kotlin_kotlin-stdlib-common 1.9.10
+	        |-- org_jetbrains_kotlin_kotlin-stdlib-jdk7 1.9.10
+	        |-- org_jetbrains_kotlin_kotlin-stdlib-jdk8 1.9.10
+	        |-- org_msgpack_jackson-dataformat-msgpack 0.9.12
+	        |-- org_msgpack_msgpack-core 0.9.12
+	        |-- org_oryxel_cube_vv-json 1.3-StackAnvil
+	        |-- org_reactivestreams_reactive-streams 1.0.3
+	        |-- org_redlance_mochafloats_lexer 6.1.0
+	        |-- org_redlance_mochafloats_parser 6.1.0
+	        |-- org_redlance_mochafloats_runtime 6.1.0
+	        \-- org_slf4j_slf4j-api 2.0.18
+[14:52:33] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/Users/jcallen/.soulfire/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/compile/tasks/ChunkBuilderMeshingTask (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/render/chunk/compile/tasks/ChunkBuilderMeshingTask)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/world/LevelSlice (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/world/LevelSlice)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/model/AbstractBlockRenderContext (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/render/model/AbstractBlockRenderContext)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/model/light/data/QuadLightData (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/model/light/data/QuadLightData)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/model/MutableQuadViewImpl (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/render/model/MutableQuadViewImpl)
+[14:52:33] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/model/QuadViewImpl (java.lang.ClassNotFoundException: net/caffeinemc/mods/sodium/client/render/model/QuadViewImpl)
+[14:52:33] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+[14:52:34] [main/INFO]: Loading bundled Vulkan libraries for macos-arm64
+[14:52:35] [Via-Mappingloader-1/INFO]: Loading block connection mappings ...
+[14:52:35] [Worker-Main-1/INFO]: Loading translations...
+[14:52:35] [Worker-Main-1/INFO]: Registering protocols...
+[14:52:35] [main/INFO]: Loaded bundled headless Vulkan runtime for macos-arm64; installed GPU drivers remain available
+[14:52:35] [Worker-Main-1/INFO]: ViaVersion detected lowest supported version by the proxy: c0.0.15a-1 (0)
+[14:52:35] [Worker-Main-1/INFO]: Highest supported version by the proxy: 26.3 (777)
+[14:52:35] [Worker-Main-1/INFO]: Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[14:52:36] [main/WARN]: Unable to parse version 27.2 to a codename.
+[14:52:37] [Via Async Scheduler 0/INFO]: Finished mapping loading, shutting down loader executor.
+[14:52:39] [main/INFO]: Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[14:52:39] [main/INFO]: Setting user: SoulFire
+[14:52:39] [main/INFO]: Backend library: LWJGL version 3.4.3-snapshot
+[14:52:39] [main/INFO]: SDL [SYSTEM]: App name: Minecraft
+[14:52:39] [main/INFO]: SDL [SYSTEM]: App version: 26.3
+[14:52:39] [main/INFO]: SDL [SYSTEM]: App ID: com.mojang.minecraft
+[14:52:39] [main/INFO]: SDL [SYSTEM]: SDL revision: SDL-3.4.14-62f10da
+[14:52:39] [main/WARN]: Graphics backend forced to vulkan by launch argument, in-game preferred graphics backend setting is ignored
+[14:52:39] [main/ERROR]: loader_add_direct_driver: VkDirectDriverLoadingInfoLUNARG structure at index 1 supports interface version 5, which is incompatible with the Loader Driver Interface version that supports the VK_LUNARG_direct_driver_loading extension, skipping.
+	knot//com.mojang.renderpearl.backend.vulkan.VulkanInstance.redirect$zlo000$soulfire$includeBundledDrivers(VulkanInstance.java:552)
+	knot//com.mojang.renderpearl.backend.vulkan.VulkanInstance.<init>(VulkanInstance.java:103)
+	knot//com.mojang.renderpearl.backend.vulkan.VulkanBackend.createDevice(VulkanBackend.java:139)
+	knot//net.minecraft.client.Minecraft.<init>(Minecraft.java:533)
+	knot//net.minecraft.client.main.Main.main(Main.java:278)
+[14:52:39] [main/INFO]: Optional FeatureSet [NV Diagnostic Checkpoint] not supported
+[14:52:39] [main/INFO]: Enabling optional FeatureSet [EXT MultiDraw]
+[14:52:39] [main/INFO]: Enabling optional FeatureSet [Wireframe]
+[14:52:39] [main/INFO]: Optional FeatureSet [AMD Buffer Marker] not supported
+[14:52:39] [main/INFO]: Enabling optional FeatureSet [Calibrated Timestamps]
+[14:52:39] [main/INFO]: Using graphics backend Vulkan, using drivers: 1.4.354 llvmpipe Mesa 26.1.8 (LLVM 23.1.0)
+[14:52:39] [main/INFO]: Using graphics device: llvmpipe (LLVM 23.1.0, 128 bits) (0x10005)
+[14:52:39] [main/INFO]: Using graphics device extensions: VK_EXT_calibrated_timestamps (D), VK_KHR_synchronization2 (D), VK_EXT_multi_draw (D), VK_LUNARG_direct_driver_loading (I), VK_EXT_vertex_attribute_divisor (D), VK_KHR_portability_enumeration (I), VK_KHR_push_descriptor (D), VK_EXT_debug_utils (I), VK_KHR_dynamic_rendering (D)
+[14:52:39] [main/INFO]: Created window using SDL video driver: dummy
+[14:52:40] [main/WARN]: Failed to set window icon: That operation is not supported
+[14:52:40] [main/WARN]: @Final field EMPTY:Lcom/mojang/text2speech/Narrator; in soulfire.mixins.json:headless.sound.MixinNarrator from mod soulfire should be final
+[14:52:40] [main/INFO]: Reloading ResourceManager: vanilla, vanilla, com_viaversion_viaaprilfools-common, com_viaversion_viabackwards-common, com_viaversion_viaversion-common, fabric-api-base, fabric-command-api-v2, fabric-lifecycle-events-v1, fabric-networking-api-v1, fabric-particles-v1, fabric-registry-sync-v0, fabric-resource-loader-v0, fabric-resource-loader-v1, fabricloader, net_raphimc_viabedrock, net_raphimc_vialegacy, viafabricplus, viafabricplus-bedrock
+[14:52:40] [Worker-Main-3/INFO]: Found unifont_all_no_pua-17.0.01.hex, loading
+[14:52:40] [Worker-Main-6/INFO]: Found unifont_jp_patch-17.0.01.hex, loading
+[14:52:40] [Worker-Main-7/INFO]: Found unifont_pua-17.0.01.hex, loading
+[14:52:41] [main/INFO]: Created: 512x256x0 minecraft:textures/atlas/particles.png-atlas
+[14:52:42] [main/INFO]: Created: 256x128x0 minecraft:textures/atlas/celestials.png-atlas
+[14:52:42] [main/INFO]: Created: 128x128x0 minecraft:textures/atlas/decorated_pot.png-atlas
+[14:52:42] [main/INFO]: Created: 512x256x0 minecraft:textures/atlas/paintings.png-atlas
+[14:52:42] [main/INFO]: Created: 1024x512x0 minecraft:textures/atlas/shield_patterns.png-atlas
+[14:52:42] [main/INFO]: Created: 1024x512x0 minecraft:textures/atlas/banner_patterns.png-atlas
+[14:52:42] [main/INFO]: Created: 2048x2048x4 minecraft:textures/atlas/blocks.png-atlas
+[14:52:42] [main/INFO]: Created: 1024x512x0 minecraft:textures/atlas/items.png-atlas
+[14:52:42] [main/INFO]: Created: 1024x1024x0 minecraft:textures/atlas/gui.png-atlas
+[14:52:42] [main/INFO]: Created: 128x64x0 minecraft:textures/atlas/map_decorations.png-atlas
+[14:52:42] [main/INFO]: Created: 512x512x0 minecraft:textures/atlas/chest.png-atlas
+[14:52:42] [main/INFO]: Created: 512x512x0 minecraft:textures/atlas/shulker_boxes.png-atlas
+[14:52:43] [main/INFO]: Starting integrated server on localhost:62751
+[14:52:43] [main/INFO]: Starting SoulFire v2.10.10 (main @ cc79952)
+[14:52:44] [SoulFireScheduler-Task-4/INFO]: Checking for updates...
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: Environment: default
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: Database: jdbc:sqlite:******** (SQLite 3.54)
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: Successfully validated 10 migrations (execution time 00:00.017s)
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: Current version of schema "main": 10
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: Schema "main" is up to date. No migration necessary.
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: HikariPool-1 - Starting...
+[14:52:44] [SoulFireScheduler-Task-2/INFO]: verboseExceptions: rate-limit=10 (default)
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: HikariPool-1 - Added connection org.sqlite.jdbc4.JDBC4Connection@247c183f
+[14:52:44] [SoulFireScheduler-Task-1/INFO]: HikariPool-1 - Start completed.
+[14:52:44] [SoulFireScheduler-Task-2/INFO]: useEpoll: false (default)
+[14:52:44] [SoulFireScheduler-Task-2/INFO]: annotatedServiceExceptionVerbosity: unhandled (default)
+[14:52:44] [main/INFO]: 
+                                      
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@  @@        @@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@        @@@@@@@@@@
+@@@@@@@@@@@@@@@@  @@  @@    @@@@@@@@@@
+@@@@@@@@@@  @@@@  @@  @@    @@@@@@@@@@
+@@@@@@@@@@        @@        @@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@        @@        @@@@@@@@@@
+@@@@@@@@@@    @@  @@  @@@@  @@@@@@@@@@
+@@@@@@@@@@    @@  @@  @@@@  @@@@@@@@@@
+@@@@@@@@@@        @@  @  @  @@@@@@@@@@
+@@@@@@@@@@        @@        @@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@  @@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@  Thank you for using jOOQ 3.21.9 (Build date: 2026-09-24T13:35:23Z)
+                                      
+[14:52:45] [main/INFO]: Version                  : Database version is supported by dialect SQLDialect.SQLITE: 3.54.1
+[14:52:45] [main/WARN]: The root user email is currently set to 'root@soulfiremc.com'. Please change it using the command 'set-email <email>'
+[14:52:46] [SoulFireScheduler-Task-2/WARN]: Only unary methods can be configured with an HTTP/JSON endpoint: method=soulfire.v1.PluginApiService.WatchPluginApis, httpRule=get: "/v1/plugins/apis:watch"
+
+[14:52:46] [SoulFireScheduler-Task-2/WARN]: Only unary methods can be configured with an HTTP/JSON endpoint: method=soulfire.v1.BotService.WatchBotPov, httpRule=get: "/v1/instances/{instance_id}/bots/{bot_id}/pov:watch"
+
+[14:52:46] [SoulFireScheduler-Task-2/WARN]: Only unary methods can be configured with an HTTP/JSON endpoint: method=soulfire.v1.PluginApiService.WatchPluginEvents, httpRule=get: "/v1/plugins/events:watch"
+
+[14:52:46] [SoulFireScheduler-Task-2/INFO]: Using Tls engine: OpenSSL BoringSSL, 0x1010107f
+[14:52:47] [SoulFireScheduler-Task-2/INFO]: Tomcat version: 10.1.61.0 (10.1)
+[14:52:47] [SoulFireScheduler-Task-2/INFO]: Using com.linecorp.armeria.grpc.descriptorDir: META-INF/armeria/grpc
+[14:52:47] [SoulFireScheduler-Task-2/INFO]: hostname: iridium.local (from 'hostname' command)
+[14:52:47] [SoulFireScheduler-Task-2/INFO]: Using com.linecorp.armeria.grpc.descriptorDir: META-INF/armeria/grpc
+[14:52:47] [main/INFO]: SoulFire is up to date!
+[14:52:47] [main/INFO]: Loading instances...
+[14:52:47] [main/INFO]: Restored instance with id 5d3f7924-c5d6-4776-a7cc-74fedc53668f
+[14:52:47] [startstop-support-2-1/INFO]: Starting an embedded Tomcat: (serviceName: Catalina, catalinaBase: /var/folders/sc/pj7vttjx5qz89g8mlj36l6r40000gq/T/tomcat-armeria.17008141743687339024)
+[14:52:47] [armeria-boss-http-127.0.0.1:62751/INFO]: Serving HTTP at /127.0.0.1:62751 - http://127.0.0.1:62751/
+[14:52:47] [SoulFireScheduler-Task-7/INFO]: RPC Server started, listening on 62751
+[14:52:47] [SoulFireScheduler-Task-7/INFO]: Started 0 non-paused scripts on server startup
+[14:52:47] [main/INFO]: Finished loading! (Took 5452ms)
+[14:52:47] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:52:47] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:52:47] [main/INFO]: Starting CLI
+[14:52:47] [main/INFO]: Using the APIs optimized for: Java 12+
+[14:52:48] [main/INFO]: Loaded 1 accounts!
+[14:52:53] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:52:53] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:52:59] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:52:59] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:05] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:05] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:14] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:14] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:21] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:21] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:26] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:26] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:31] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.
+[14:53:31] [SoulFireScheduler-Task-1/INFO]: Disconnected with message: Connection throttled! Please wait before reconnecting.

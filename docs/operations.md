@@ -35,12 +35,17 @@ this column). Two servers of one base share the base's layers and differ only in
 into them, so `lobby` and `survival` are separate images with separate channels.
 
 **Every game VM is sized from its server type, and a test says so.** `SPIKE_MEM_MB=4096` is the fleet
-default; `MEM_MB_<NODE>` overrides it per node, and `neoforge` is `8192` because the node table gives
-that type a `6g` container — a `--memory` above the VM's RAM is not a limit, it is the guest OOM
-killer standing in for one. `tests/test_node_lists_agree.py::test_every_nodes_container_fits_inside_its_vm`
-refuses a container ceiling above its VM and a JVM heap with less than a gigabyte of VM headroom, so
-this cannot quietly come back; `scripts/fleet/prove-images.py` would also fail the server rather than
-paper over it (§5.13).
+default and `MEM_MB_<NODE>` overrides it per node — `6144` for `lobby` and `survival`, `8192` for
+`knighted`, `10240` for `neoforge` — because the node table gives those types a `5g`/`6g`/`6g`
+container, and a `--memory` with less than a gigabyte of VM RAM above it is not a limit: it is the guest
+OOM killer standing in for one, and it kills whatever it likes (spike-notes §36, which is how `knighted`
+went down). The shapes come from a 100-bot measurement, not from guessing: a Paper server holding 100
+players is 4.36 GiB of RSS on a 4G heap and 0.37 of a core, so the heap is the server type's number, the
+container gets heap + ~1.5 GiB, and the VM gets a GiB more than the container (capacity doc §12).
+`tests/test_node_lists_agree.py::test_every_nodes_container_fits_inside_its_vm` refuses both — a
+container ceiling within a gigabyte of the VM's RAM, and a JVM heap within a gigabyte of it — so this
+cannot quietly come back; `scripts/fleet/prove-images.py` would also fail the server rather than paper
+over it (§5.13).
 
 What runs where is data: `scripts/fleet/nodes.py` maps each node to a **server type**, and the type
 names the image and the container limits. A node never names an image, so `lobby` and `survival` —

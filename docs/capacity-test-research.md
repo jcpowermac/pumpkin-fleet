@@ -244,69 +244,68 @@ drive-and-observe surface §6's method wants; it answers `UNAUTHENTICATED: Autho
 missing`, state lives in `~/.soulfire/soulfire.sqlite` (`instances`, `instance_desired_bots`,
 `instance_audit_logs`) and tokens are JWTs signed by `~/.soulfire/secret-key.bin`.
 
-Two §9 steps are still unproven: `spark` over RCON against a bot-holding node, and the host-side
-PSI read while loaded.
-## 11. The §9 spike, run 2026-12-02: SoulFire joins 26.3, one bot at a time
+Two §9 steps were still unproven then — RCON metrics and a host-side PSI read under load. Both are
+now done, in §12, and they answered the sizing question.
+## 12. Run 2026-12-02 (b): 100 bots on a real node — CPU, memory and what actually limits a server
 
-**Step 2 was the go/no-go, and it is a GO.** A SoulFire bot with an offline account joined the
-fleet's **exact pinned Paper build** (`paper-26.3-258.jar`, sha `c5df5fb9…` = `PAPER_SHA256`) and
-stayed in until the harness was killed:
+§11 proved one bot joins; this is the perf run the ladder was for. **The fleet's memory sizing changed
+because of it** (`configs/pins.env`, `scripts/fleet/nodes.py`): the nodes were RAM-starved, not
+CPU-starved, and one container limit was even *above* its VM's RAM (spike-notes §36).
 
-```
-[16:41:03 INFO]: System chat: solo joined the game      # server
-[..] solo joined the game                                 # SoulFire, then ~100 s of uptime
-```
+§11's blocker still applies — bots cannot reach a backend that requires forwarding — so the target is
+a node that does not require it. §11's other finding (metrics) is what made this cheap: Paper's own
+`/mspt` over RCON is the tick metric, no spark needed.
 
-Harness (all of it throwaway, under `~/sfspike`, nothing on the fleet touched):
+| Thing | Value |
+|---|---|
+| Machine | throwaway VM 191 (`MEM_MB_PROVE`), **4 vCPU, 8192 MiB**, FCOS, on pve3 (Ryzen 7 5825U) |
+| Server | the fleet's `knighted:stable` (Paper 26.3-258), `-Xms4G -Xmx4G` G1, container `--memory 6g`, LuckPerms + OPanel, `view-distance=10`, `simulation-distance=8` |
+| Entrypoint | **bypassed** (`Entrypoint=/bin/sh`, script mounted at `/scripts/start.sh`): the fleet entrypoint deliberately keeps `online-mode=true` when there is no forwarding secret, so a bot target has to opt out explicitly and must never be mistaken for a fleet node |
+| Run as | a quadlet unit (`perf-k.container`) with `Restart=on-failure` — `podman run -d` from ssh dies with the session (spike-notes §16) |
+| Bots | SoulFire 2.10.10 on Java 25, `--account-type=OFFLINE`, 99 accounts, `--bot-concurrent-connects=1 --bot-join-delay-min=5000 --bot-join-delay-max=8000` (≈ one join per 6.5 s, the §11 rate wall), client heap `-Xmx7g` — **≈150 MB of client RAM per bot**: 40 bots at `-Xmx1g` died with `OutOfMemoryError: Java heap space` at player 5 |
+| Metrics | RCON `/mspt` (avg/max of a 50 ms budget) + `/list`, container `cpu.stat` `usage_usec` deltas, `memory.current`, `cpu.pressure`, `/proc/pressure/cpu`, `-Xlog:gc*:file=/data/gc.log` |
 
-- Java 25 without sudo: the Adoptium tarball
-  (`api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse`) unpacked to
-  `jdk25/Home/bin/java`. `brew --cask temurin@25` needs a password, so the tarball is the way here.
-- `SoulFireCLI-2.10.10.jar` (679 MB) from **`soulfiremc-com/SoulFire`** releases; the
-  `SoulFireClient` repo only has GUI installers. First launch downloads a ~750 MB runtime into
-  `~/.soulfire` (cached afterwards, and it auto-detects `macos-arm64` / Minecraft 26.3).
-- **`-Xmx2g` is not optional.** At the default heap the run dies in Fabric mod discovery as a
-  misleading `Mod discovery failed!`, which is really
-  `OutOfMemoryError` in classgraph while it scans `managed-mod-2.10.10.jar`'s nested
-  ViaFabricPlus jars.
-- **Do not run it in podman.** SoulFire is the real Minecraft client (LWJGL, Vulkan on llvmpipe,
-  SDL `dummy` window). It reached `Setting user: SoulFire` inside the laptop's **2 GiB** podman
-  machine and the kernel OOM-killed the container (exit 137). On the host it is fine.
-- Server side: `eclipse-temurin:25-jre-noble` (arm64-native — the fleet's images are amd64 and an
-  emulated boot buys nothing for a client test), the pinned jar mounted read-only,
-  `-XX:+UseZGC -XX:+UseCompactObjectHeaders`, port published to the host.
-- The join itself, which is the whole command worth remembering:
+Measured, 46 minutes, one `Can't keep up` count kept at zero the whole time:
 
-  ```
-  jdk25/Home/bin/java -Xmx2g -XX:+UseZGC -Dsf.flags.v2=true -jar SoulFireCLI.jar \
-    --account-file=one.txt --account-type=OFFLINE --bot-address=127.0.0.1:25565 -s
-  ```
+| Load | tick avg (ms / 50) | worst tick | cores used | container memory |
+|---|---|---|---|---|
+| idle, 0 players | 0.1 | 1.6 ms | 0.03 | 3.5 GiB |
+| 40 bots idle | ~5 | 53 ms | 0.21 | 4.0 GiB |
+| 99 bots idle | 10.5 (21%) | 66 ms | 0.37 | 4.25 GiB |
+| 99 bots, mass-teleport storm (4 waves × 450 blocks) | 13–15.5 (31%) | **502 ms** | ≤ 0.9 | 4.3 GiB |
+| 99 bots, CPU capped to **1 core** | 10.1 | 66 ms | 0.37 | 4.25 GiB |
+| 40 bots, CPU capped to **0.5 core** | 4.5 | 18 ms | 0.18 | 3.9 GiB |
 
-  `--account-type OFFLINE` = one username per line, and per upstream it only works on servers that
-  accept offline accounts (§4 still holds: nothing about this reaches the real proxy, which is
-  `online-mode=true`). `-s` starts the session; `--bot-protocol-version` was unnecessary because
-  the bundled client *is* 26.3/777.
+1. **Do not add cores.** 100 players on one vCPU measured the same as on four (10.1 vs 10.5 ms avg),
+   and the container used 0.37 cores. Minecraft's tick loop is single-threaded, so more vCPUs cannot
+   raise the ceiling — a faster single core would. Four vCPU is already slack for a fleet node; the
+   other three soak up chunk gen, plugins and async workers, not the tick.
+2. **RAM was the real constraint, and it was undersupplied.** JVM `VmRSS` 4.36 GiB at 100 players with
+   a 4G heap, i.e. ~0.36 GiB of heap-external (metaspace, thread stacks, native, chunk pools). So a 4G
+   heap wants a 6g container inside an 8 GiB VM, which is now `knighted`'s shape; the previous 4 GiB VM
+   with a `Memory=4g` limit had nothing enforcing anything.
+3. **GC is not the problem at this size**: 96 young pauses over 46 minutes, worst stop-the-world
+   **140 ms**, only two above 100 ms. (Reading raw `ms` values off `gc.log` lies: the largest number in
+   the file was 1404 ms and belongs to a *concurrent* phase — grep the `Pause` lines only.)
+4. **What does hurt is chunk work on the main thread.** Dragging 99 players into ungenerated terrain
+   cost a 502 ms tick (~10 ticks gone) and lifted the average to 15.5 ms — while TPS stayed at 20. If a
+   node ever drops ticks it will be this, not CPU or heap. The levers are `simulation-distance` (8),
+   Paper's chunk-loading settings, and the disk under `pool/mcdata`.
+5. **Joins hitch.** One bot joining cost a 259 ms worst tick; 40 staggered joins cost 53 ms. A party
+   arriving at once is a visible stutter, and a staggered arrival is free.
 
-**Where it stopped: more than one bot.** 10 accounts produced almost no connection attempts on the
-server and 68 copies of `Connection throttled! Please wait before reconnecting.` in the client log,
-and the server log had **zero** matching kicks (`podman logs sfserver | grep -c throttl` → 0), so
-the throttle is SoulFire's own client-side guard, not a Paper setting. Defaults were already gentle
-(`--bot-concurrent-connects=1`, `--bot-join-delay-min/max` = 1000/3000 ms), and a clean state dir,
-`--bot-concurrent-connects=2`, and a slower 800–1500 ms stagger each changed nothing. Do not go
-hunting in `paper-global.yml`: 26.3 keeps the kick *message* (`messages.kick.connection-throttle`)
-with no such setting left to tune.
+What this does **not** cover, and would change the numbers: bots stand still (no mining, mob farms,
+redstone, or plugin work beyond LuckPerms + OPanel); all 99 come from one source address; offline mode
+so no Mojang auth path; `lobby`/`survival` (Fabric) and `neoforge` (modded, the likely heap pressure
+point) are unmeasured; and nothing went through Velocity, because SoulFire's forwarding bypass is still
+broken (spike-notes §37).
 
-**Next lever, and it is the one a real harness wants anyway: `soulfire.v1`.** Every run starts an
-Armeria server — `RPC Server started, listening on <random port>` — exposing `InstanceService` and
-`BotService` over gRPC **and** JSON (`/v1/instances`, `/v1/instances/{id}/bots`,
-`.../bots/{id}/pov:watch`), which is the ramp+observe API §6's method wants. It answers
-`UNAUTHENTICATED: Authorization token is missing`; state lives in `~/.soulfire/soulfire.sqlite` and
-tokens are JWTs signed by `~/.soulfire/secret-key.bin`, so the token comes from the app (or from
-minting one with that key). The plain flags on the CLI drive a *default instance*, which is why
-`--bot-address` plus 10 accounts never became 10 configured bots.
-
-So: capability proven at n=1; the multi-bot path is the API, not more flags. Two §9 steps are still
-unproven: `spark` over RCON against a bot-holding node, and the host-side PSI read while loaded.
+To repeat it: `scripts/fleet/45-prove-release.sh --keep` for the VM, then a `perf-k.container` quadlet
+like the one above (`Memory=6g`, `-Xms/-Xmx4G`, RCON on), `sudo loginctl enable-linger core` on the
+prove VM (it lacks the deploy's linger step, so containers die with the ssh session), open `25565` and
+`25575` in firewalld (the prove script's ping runs *inside* the guest, so nothing ever needed them),
+and drive it with `--account-file` lists. Read `--help` before trusting a SoulFire flag: half the ones
+I have "found rejected" never existed (spike-notes §37).
 
 ## 10. Re-verify before trusting this doc
 
