@@ -477,15 +477,29 @@ def test_github_prefers_the_asset_for_the_loader_and_pinned_mc(monkeypatch):
     assert urlparse(p.url).hostname == "github.com"
     assert not p.stale
 
-    # OPanel ships one jar per loader+MC and has never shipped a fabric 26.3 build:
-    # the fleet runs the newest fabric build (26.1) and says so, it does not pick a
-    # forge/neoforge jar or fail the whole image.
+    # OPanel ships one jar per loader and names the MC *minimum* it runs on: the newest fabric build
+    # floors at 26.1 and installs on this fleet's 26.3. That is compatibility, not staleness, and it
+    # is the claim the resolver used to get backwards.
     monkeypatch.setattr(rp, "fetch_json", _fetch({"repos/opanel-mc/opanel": _fixture("github_opanel.json")}))
     mod = rp.Plugin(name="opanel", slug="opanel-mc/opanel", source="github",
                     install_as="opanel-fabric.jar", mc=["26.3"])
     o = rp.resolve_github(mod, "fabric")
     assert o.url.endswith("/opanel-fabric-26.1-build-2.2.11.jar")
-    assert o.stale and "26.1" in o.note and "26.3" in o.note
+    assert not o.stale and not o.note, "a minimum below the pinned MC is not staleness"
+
+
+def test_github_refuses_an_asset_that_demands_a_newer_mc_than_the_node_runs(monkeypatch):
+    """The dangerous direction of the same bug: `max()` over the MC in the name preferred the highest
+    floor, so a server pinned below what upstream now ships would have been handed a jar for a newer
+    Minecraft — which a node discovers by refusing to start. It is a refusal instead."""
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "e" * 64)
+    monkeypatch.setattr(rp, "fetch_json",
+                        _fetch({"repos/opanel-mc/opanel": _fixture("github_opanel_2_2_12.json")}))
+    old = rp.Plugin(name="opanel", slug="opanel-mc/opanel", source="github",
+                    install_as="opanel-fabric.jar", mc=["1.18"])
+    with pytest.raises(rp.NoCandidate) as refused:
+        rp.resolve_github(old, "fabric")
+    assert "requires MC >=" in str(refused.value) and "1.18" in str(refused.value)
 
 
 def _manifest_with_via(version, sha="b" * 64):
@@ -631,16 +645,16 @@ def test_check_exits_2_for_an_incompatible_upstream(monkeypatch, tmp_path, capsy
 
 
 def _opanel_entry(monkeypatch):
-    """The fabric OPanel pin as the resolver resolves it: newest *fabric* build, which for
-    OPanel is an older MC than the fleet's 26.3 — so the entry is flagged stale."""
+    """The fabric OPanel pin as the resolver resolves it: newest *fabric* build, whose declared MC
+    minimum (26.1) is below the fleet's 26.3 — which installs, and installs without a complaint."""
     monkeypatch.setattr(rp, "fetch_json", _fetch({"repos/opanel-mc/opanel": _fixture("github_opanel.json")}))
     monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "d" * 64)
     resolved = rp.resolve_github(rp.Plugin(name="opanel", slug="opanel-mc/opanel", source="github",
                                           install_as="opanel-fabric.jar", mc=["26.3"]), "fabric")
-    assert resolved.stale
+    assert not resolved.stale
     return {"name": "opanel", "slug": "opanel-mc/opanel", "source": "github", "mc": ["26.3"],
             "install_as": "opanel-fabric.jar", "version": resolved.version, "url": resolved.url,
-            "sha256": resolved.sha256, "deps": [], "note": resolved.note, "stale": True}
+            "sha256": resolved.sha256, "deps": []}
 
 
 def test_a_multi_loader_release_never_lends_another_loader_the_wrong_jar(monkeypatch):
@@ -655,7 +669,7 @@ def test_a_multi_loader_release_never_lends_another_loader_the_wrong_jar(monkeyp
 
     paper = rp.resolve_github(dataclasses.replace(base, install_as="opanel-paper.jar"), "papermc")
     assert paper.url.endswith("/opanel-paper-26.1-build-2.2.12.jar"), paper.url
-    assert paper.stale, "26.1 on a 26.3 image is stale and has to be flagged as such"
+    assert not paper.stale, "26.1 is the minimum game version this jar runs; the image is 26.3"
 
     fabric = rp.resolve_github(dataclasses.replace(base, install_as="opanel-fabric.jar"), "fabric")
     assert fabric.url.endswith("/opanel-fabric-26.1-build-2.2.12.jar"), fabric.url
@@ -677,21 +691,26 @@ def test_a_multi_loader_release_never_lends_another_loader_the_wrong_jar(monkeyp
     assert "another loader" in str(refused.value)
 
 
-def test_dry_run_reports_a_stale_pin_that_the_resolver_refused(monkeypatch, tmp_path, capsys):
-    """opanel has no fabric build for 26.3, so the pin is the newest one that installs at all
-    and it is already committed: it appears in no change row. A bump PR that never says so
-    leaves the reviewer to find the staleness in images.json by hand."""
+def test_dry_run_reports_a_pin_upstream_no_longer_supports(monkeypatch, tmp_path, capsys):
+    """The one way a github pin goes stale under minimum semantics: upstream's newest release demands
+    a newer Minecraft than this server runs. The pin stays where it is, the body says why, and the
+    run is actionable — a plugin that can no longer be updated is a human's decision, not a merge."""
     path = tmp_path / "images.json"
     monkeypatch.setattr(rp, "MANIFEST", path)
-    pinned = _opanel_entry(monkeypatch)
-    before = json.dumps([{"name": "fabric", "version": "26.3-0.20.1-p1", "plugins": [pinned]}],
+    monkeypatch.setattr(rp, "fetch_json",
+                        _fetch({"repos/opanel-mc/opanel": _fixture("github_opanel_2_2_12.json")}))
+    monkeypatch.setattr(rp, "sha256_of_url", lambda url, dest: "d" * 64)
+    seed = {"name": "opanel", "slug": "opanel-mc/opanel", "source": "github", "mc": ["1.18"],
+            "install_as": "opanel-fabric.jar", "version": "2.2.11",
+            "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.11/opanel-fabric-1.19-build-2.2.11.jar",
+            "sha256": "d" * 64, "deps": []}
+    before = json.dumps([{"name": "fabric", "version": "1.18-0.14.21-p1", "plugins": [seed]}],
                         indent=2) + "\n"
     path.write_text(before)
 
-    assert rp.main(["--dry-run"]) == 0, "nothing is actionable: the pin is the newest compatible build"
+    assert rp.main(["--dry-run"]) == 2, "upstream dropped this MC: the pin cannot move, so it is actionable"
     body = capsys.readouterr().out
-    assert "Staleness" in body
-    assert "opanel" in body and "26.1" in body and "26.3" in body
+    assert "Left alone" in body and "requires MC >=" in body and "1.18" in body
     assert path.read_text() == before, "--dry-run still writes nothing"
 
 

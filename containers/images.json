@@ -100,13 +100,12 @@
         "mc": [
           "26.3"
         ],
+        "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-paper.jar",
         "deps": [],
         "version": "2.2.12",
         "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-paper-26.1-build-2.2.12.jar",
-        "sha256": "522d1e584a4e24d9d05272f9c19aef994bca9877445c0ce0e970c4fbe4b9b891",
-        "stale": true,
-        "note": "upstream ships no 26.3 paper build; newest is opanel-paper-26.1-build-2.2.12.jar (MC 26.1)"
+        "sha256": "522d1e584a4e24d9d05272f9c19aef994bca9877445c0ce0e970c4fbe4b9b891"
       }
     ],
     "excluded": [
@@ -219,13 +218,12 @@
         "mc": [
           "26.3"
         ],
+        "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-fabric.jar",
         "version": "2.2.12",
         "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-fabric-26.1-build-2.2.12.jar",
         "sha256": "e1685b49167ba6482dc44eccc42957a1b1deca47afe57874a910afde1514fcd7",
-        "deps": [],
-        "stale": true,
-        "note": "upstream ships no 26.3 fabric build; newest is opanel-fabric-26.1-build-2.2.12.jar (MC 26.1)"
+        "deps": []
       },
       {
         "name": "LuckPerms",
@@ -291,13 +289,12 @@
         "mc": [
           "26.3"
         ],
+        "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-fabric.jar",
         "version": "2.2.12",
         "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-fabric-26.1-build-2.2.12.jar",
         "sha256": "e1685b49167ba6482dc44eccc42957a1b1deca47afe57874a910afde1514fcd7",
-        "deps": [],
-        "stale": true,
-        "note": "upstream ships no 26.3 fabric build; newest is opanel-fabric-26.1-build-2.2.12.jar (MC 26.1)"
+        "deps": []
       },
       {
         "name": "LuckPerms",

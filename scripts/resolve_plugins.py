@@ -230,10 +230,23 @@ def _modrinth_deps(p: Plugin, declared: list[dict]) -> list[dict]:
     return sorted(deps, key=lambda dep: dep["slug"])
 
 
+def _mc_floor(name: str) -> tuple:
+    """The MC version an asset name declares, as numbers; empty when the name declares none.
+
+    This is a **minimum** required game version, not the version the jar was built for — OPanel
+    says so on the release page: "the minecraft version on the jar file indicates the *minimum*
+    required game version", and it ships `opanel-fabric-26.1-build-2.2.12.jar` for a 26.3 server.
+    A name that carries no MC gets the empty tuple, which compares below every floor, so it is
+    always eligible; so does a name whose first number is a *plugin* version
+    (`fabric-api-0.167.0+26.3.jar` -> `(0, 167)`), which is why this never rejects that repo."""
+    return _version_key(_mc_token(name)) if _mc_token(name) else ()
+
+
 def resolve_github(p: Plugin, loader: str) -> Plugin:
     """A GitHub release declares no MC version or loader, so the asset name is the evidence.
-    Repos like OPanel ship one jar per loader+MC: pick this loader's newest MC build and flag
-    it as stale when it is not the pinned one, rather than installing another loader's jar."""
+    Repos like OPanel ship one jar per loader and per MC *minimum*: take this loader's assets whose
+    minimum the pinned MC satisfies, newest first, and refuse rather than install another loader's
+    jar or one that demands a newer game than the node runs."""
     try:
         release = fetch_json(f"https://api.github.com/repos/{p.slug}/releases/latest")
     except urllib.error.HTTPError as exc:
@@ -258,17 +271,29 @@ def resolve_github(p: Plugin, loader: str) -> Plugin:
         raise NoCandidate(f"{p.name} ({p.slug}): release {release['tag_name']} ships no .jar asset")
 
     pinned = p.mc[0] if p.mc else ""
-    # shortcut: these names put the MC version before the build version; if a repo names its
+    # shortcut: these names put the MC minimum before the build version; if a repo names its
     # assets differently, match the pinned mc in the tag/release name instead.
-    best = max(pool, key=lambda a: _version_key(_mc_token(a["name"]) or "0"))
-    asset = next((a for a in pool if pinned and pinned in a["name"]), best)
+    # Taking the *highest* floor was wrong in both directions, and this is what the fix is: a floor
+    # below the pinned MC used to be reported as "upstream ships no 26.3 build" for a 26.3 server
+    # that runs it fine, while a floor above it would have been preferred and installed a 26.3-only
+    # jar onto an older server.
+    target = _version_key(pinned) if pinned else ()
+    usable = [a for a in pool if not target or _mc_floor(a["name"]) <= target]
+    if not usable:
+        raise NoCandidate(
+            f"{p.name} ({p.slug}): every {loader} build in release {release['tag_name']} requires "
+            f"MC >= {'/'.join(sorted({_mc_token(a['name']) for a in pool}))}, and this server is "
+            f"pinned to {pinned} — refusing to install a jar for a newer Minecraft"
+        )
+    best = max(usable, key=lambda a: _version_key(_mc_token(a["name"]) or "0"))
+    asset = next((a for a in usable if pinned and pinned in a["name"]), best)
     resolved = dataclasses.replace(p, version=release["tag_name"], url=asset["browser_download_url"])
-    # Assigned, never just set: a seed carries last run's flags, and a pin that has stopped being
-    # stale has to lose them or the manifest keeps asserting the opposite of the truth.
-    resolved.stale = bool(pinned) and pinned not in (
-        f"{asset['name']} {release['tag_name']} {release['name']}")
-    resolved.note = (f"upstream ships no {pinned} {loader} build; newest is {asset['name']} "
-                     f"(MC {_mc_token(asset['name']) or 'unknown'})") if resolved.stale else ""
+    # A floor at or below the pinned MC is compatibility, not staleness, so nothing here flags
+    # itself: upstream dropping support arrives as `usable` empty, which is a refusal the operator
+    # reads, not a pin left in place with a note. Assigned anyway, so a seed flagged stale by an
+    # earlier week loses the flag the moment it resolves.
+    resolved.stale = False
+    resolved.note = ""
     with tempfile.TemporaryDirectory() as tmp:
         resolved.sha256 = sha256_of_url(resolved.url, Path(tmp) / asset["name"])
     return resolved
@@ -363,8 +388,9 @@ def bump_revision(version: str) -> str:
 
 def mc_verdict(entry: dict) -> str:
     """Whether the resolved artifact installs on the pinned MC. A GitHub release carries no MC
-    metadata, so there the answer is the asset/note the resolver had to read; a manual entry is
-    a human's promise and is not verified against the MC at all."""
+    metadata, so there the answer is the resolver having read the asset name's MC *minimum* and kept
+    only the artifacts whose minimum the pinned MC satisfies; a manual entry is a human's promise and
+    is not verified against the MC at all."""
     mc = "/".join(entry.get("mc") or []) or "no MC"
     if entry.get("source") == "manual":
         return f"{mc} manual (unverified)"
