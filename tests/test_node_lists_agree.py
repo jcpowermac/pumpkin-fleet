@@ -199,11 +199,12 @@ def test_every_nodes_container_fits_inside_its_vm():
     limits (`--memory`, `JAVA_MEMORY`) and the VM's RAM (`SPIKE_MEM_MB`, or a node's `MEM_MB_<NODE>`
     override, which is what `20-create-nodes.sh` creates it with).
 
-    A `--memory` above the VM's RAM is not a limit but an OOM kill waiting for a full world: podman
-    accepts it and the guest kernel picks the victim, so the operator sees a server that dies at peak
-    load instead of a deploy that fails. Equality at the ceiling is the tolerated floor — the JVM
-    never reaches a 4g ceiling from a 2G heap, and that is the shape `knighted` and `lobby` already
-    run. The heap is the number that actually kills a node, so it gets a gigabyte of VM headroom."""
+    A `--memory` at or above the VM's RAM is not a limit but an OOM kill waiting for traffic: podman
+    accepts it, the cgroup never intervenes, and the guest kernel picks the victim — measured on
+    knighted, where a `Memory=4g` container on a 3.8 GiB VM meant an ad-hoc `podman run` had the
+    *production* JVM killed (`start-limit-hit`, spike-notes §36). So the VM must be the container's
+    ceiling plus a gigabyte, not equal to it: the guest needs the rest for metaspace, native buffers,
+    page cache and its own services."""
     pins = _pins()
     default_mb = int(pins["SPIKE_MEM_MB"])
     for node in nodes.node_names():
@@ -211,9 +212,10 @@ def test_every_nodes_container_fits_inside_its_vm():
         container_mb = int(limits.memory.rstrip("gG")) * 1024
         heap_mb = int(limits.java_memory.rstrip("gG")) * 1024
         vm_mb = int(pins.get(f"MEM_MB_{node.upper()}", default_mb))
-        assert vm_mb >= container_mb, (
-            f"{node}: a {limits.memory} container in a {vm_mb} MB VM — the cgroup ceiling is above "
-            f"the RAM, so the guest OOM killer replaces it; raise MEM_MB_{node.upper()}"
+        assert vm_mb - container_mb >= 1024, (
+            f"{node}: a {limits.memory} container in a {vm_mb} MB VM leaves the cgroup ceiling nothing "
+            f"to enforce before the guest OOM killer — which kills whatever it likes (spike-notes §36); "
+            f"raise MEM_MB_{node.upper()} to at least {container_mb + 1024}"
         )
         assert vm_mb - heap_mb >= 1024, (
             f"{node}: a {limits.java_memory} JVM heap in a {vm_mb} MB VM leaves "

@@ -106,8 +106,8 @@ def test_each_server_is_booted_with_the_limits_its_type_deploys_with():
     paper = next(c for c in runs if "prove-knighted" in c)
     for fragment in (
         "--network host",
-        "--memory 4g",
-        "-e JAVA_MEMORY=2G",
+        "--memory 6g",
+        "-e JAVA_MEMORY=4G",
         "-v prove-knighted:/data:Z",
         "--stop-timeout 60",
         f"{nodes.REGISTRY}/knighted:stable-next",
@@ -117,7 +117,7 @@ def test_each_server_is_booted_with_the_limits_its_type_deploys_with():
     assert "--memory 6g" in forge and "-e JAVA_MEMORY=4G" in forge
     # A second fabric server is proved here too, on the canary, with fabric's limits.
     survival = next(c for c in runs if "prove-survival" in c)
-    assert "--memory 3g" in survival and "-e JAVA_MEMORY=2G" in survival, survival
+    assert "--memory 5g" in survival and "-e JAVA_MEMORY=3G" in survival, survival
 
 
 def test_the_proof_machine_has_no_server_of_its_own_to_stop():

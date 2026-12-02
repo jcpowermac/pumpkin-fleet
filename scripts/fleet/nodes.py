@@ -32,9 +32,9 @@ class ServerType(NamedTuple):
 
 
 SERVER_TYPES = {
-    "fabric": ServerType("fabric", "3g", "2G"),
+    "fabric": ServerType("fabric", "5g", "3G"),
     "neoforge": ServerType("neoforge", "6g", "4G"),
-    "papermc": ServerType("papermc", "4g", "2G"),
+    "papermc": ServerType("papermc", "6g", "4G"),
 }
 
 # Name a type, never an image: the image is the node's own name in `containers/images.json`.

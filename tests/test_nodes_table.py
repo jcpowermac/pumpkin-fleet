@@ -31,8 +31,8 @@ def test_each_node_names_the_server_type_it_runs():
 
 def test_limits_travel_with_the_server_type():
     assert nodes.limits_for("lobby") == nodes.limits_for("survival")
-    assert nodes.limits_for("lobby") == ("fabric", "3g", "2G")
-    assert nodes.limits_for("knighted") == ("papermc", "4g", "2G")
+    assert nodes.limits_for("lobby") == ("fabric", "5g", "3G")
+    assert nodes.limits_for("knighted") == ("papermc", "6g", "4G")
     assert nodes.limits_for("neoforge") == ("neoforge", "6g", "4G")
 
 

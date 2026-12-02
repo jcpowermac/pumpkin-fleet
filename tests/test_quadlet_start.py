@@ -20,7 +20,7 @@ import render_quadlet  # noqa: E402
 UNIT = "/home/core/.config/containers/systemd/knighted.container"
 
 
-def _run(tmp_path, unit_text, active="1", container_env=""):
+def _run(tmp_path, unit_text, active="1", container_env="", container_mem=""):
     """Run the generated snippet with systemctl/podman stubbed; return (calls, stdout)."""
     stubs = tmp_path / "stubs"
     stubs.mkdir(exist_ok=True)
@@ -37,7 +37,10 @@ def _run(tmp_path, unit_text, active="1", container_env=""):
     (stubs / "podman").write_text(
         "#!/bin/sh\n"
         'case "$1" in\n'
-        f'  inspect) cat "{envfile}" ;;\n'
+        '  inspect) case "$*" in\n'
+        "    *HostConfig.Memory*) echo \"${STUB_MEM:-}\" ;;\n"
+        f'    *) cat "{envfile}" ;;\n'
+        "  esac ;;\n"
         "esac\n"
     )
     for f in stubs.iterdir():
@@ -53,6 +56,7 @@ def _run(tmp_path, unit_text, active="1", container_env=""):
             **os.environ,
             "PATH": f"{stubs}:{os.environ['PATH']}",
             "STUB_ACTIVE": active,
+            "STUB_MEM": container_mem,
         },
         timeout=30,
     )
@@ -86,4 +90,24 @@ def test_a_changed_value_counts_as_drift_not_just_a_missing_key(tmp_path):
 def test_a_stopped_unit_is_started_without_inspecting_a_container(tmp_path):
     calls, _ = _run(tmp_path, "[Container]\nEnvironment=EULA=true\n", active="0", container_env="")
     assert "systemctl --user start knighted.service" in calls, calls
+    assert "restart" not in calls, calls
+
+
+def test_a_memory_limit_change_restarts_the_container(tmp_path):
+    """A quadlet `Memory=` change reaches no container by itself, and that one is not cosmetic:
+    `knighted` shipped with `Memory=4g` on a 3.8 GiB VM, so the cgroup never capped it and the guest
+    kernel OOM-killed the production JVM instead (spike-notes §36)."""
+    calls, out = _run(tmp_path, "[Container]\nMemory=6g\n", container_mem="4294967296")
+    assert "systemctl --user restart knighted.service" in calls, calls
+    assert "Memory= is 6g" in out, out
+
+
+def test_a_matching_memory_limit_does_not_restart_the_server(tmp_path):
+    calls, _ = _run(tmp_path, "[Container]\nMemory=6g\n", container_mem="6442450944")
+    assert "systemctl --user start knighted.service" in calls, calls
+    assert "restart" not in calls, calls
+
+
+def test_a_megabyte_spelled_limit_is_compared_in_bytes(tmp_path):
+    calls, _ = _run(tmp_path, "[Container]\nMemory=512m\n", container_mem="536870912")
     assert "restart" not in calls, calls

@@ -167,6 +167,7 @@ def start_command(node: str, unit: str) -> str:
     """
     unit_name = unit.rsplit("/", 1)[-1]
     env_format = "{{range .Config.Env}}{{println .}}{{end}}"
+    mem_format = "{{.HostConfig.Memory}}"
     return f"""systemctl --user daemon-reload
 if ! systemctl --user is-active --quiet {node}.service; then
   systemctl --user start {node}.service; exit $?
@@ -186,6 +187,17 @@ for kv in $(sed -n 's/^Environment=//p' {unit}); do
   fi
 done
 IFS=$oldIFS
+want_mem=$(sed -n 's/^Memory=//p' {unit} | head -1)
+if [ -n "$want_mem" ]; then
+  have_mem=$(podman inspect {node} --format '{mem_format}')
+  want_bytes=$(awk -v v="$want_mem" 'BEGIN {{ u = substr(v, length(v), 1); n = v + 0
+      if (u == "g" || u == "G") n *= 1073741824; else if (u == "m" || u == "M") n *= 1048576
+      else if (u == "k" || u == "K") n *= 1024; printf "%d", n }}')
+  if [ "$have_mem" != "$want_bytes" ]; then
+    echo "{node}.service: Memory= is $want_mem in {unit_name} but the container runs at $have_mem bytes — restarting it"
+    drift=1
+  fi
+fi
 if [ "$drift" = 1 ]; then
   systemctl --user restart {node}.service
 else
