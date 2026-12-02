@@ -907,3 +907,34 @@ Also from that spike, since it will bite the same way again: `grep`-ing for the 
 end — Paper 26.3's `paper-global.yml` carries the *message* `messages.kick.connection-throttle` with
 no such setting left to tune, and a `Connection throttled!` disconnect with **zero** matching lines in
 the server log is the *client* throttling its own reconnects.
+
+## 32. A deploy goes green, the port answers, the plugins verify — and the container never saw the unit's new `Environment=` line
+
+Symptom: `knighted` was in `PROXY_NODES`, its quadlet unit had `Environment=VELOCITY_SECRET=…` and
+`Environment=PROXY_ONLINE_MODE=true`, `tasks/gameserver.py` finished 39 operations green including
+"answers on 25565" and "the declared plugins loaded" — and the node still had `online-mode=true`,
+Paper's `proxies.velocity.enabled: false`, and an empty secret. `podman exec knighted printenv
+VELOCITY_SECRET` printed nothing while `grep Environment= ~/.config/containers/systemd/knighted.container`
+printed the value. Measured 2026-12-02, on three of the four nodes at once.
+
+Cause: the deploy's last unit step was `systemctl --user daemon-reload && systemctl --user start
+<node>.service`. **`start` on an already-running unit is a no-op** — the deliberate choice that
+stops every redeploy from bouncing a live server (AGENTS.md's first gotcha) — so a quadlet change
+that *needed* a restart got none. Everything the deploy checks afterwards ran against the old
+container, which is why the run was green.
+
+The trap generalises: any check that only inspects **files on the host** or **the server's answers**
+will bless a container that is not running what the unit says. `podman inspect` / `printenv` on the
+running container is the only surface that shows the truth.
+
+Fix: `render_quadlet.start_command()` compares the unit's `Environment=` lines against the running
+container's environment and issues `restart` instead of `start` when they disagree (and names the
+key, so the bounce is not a surprise). `tests/test_quadlet_start.py` runs the generated shell
+against stub `systemctl`/`podman` — drift restarts, no drift leaves a live server alone, a stopped
+unit just starts.
+
+Two things this was **not**, both worth not chasing again: `_yaml_set` handles Paper's nested
+`proxies: → velocity:` block correctly (reproduced against the node's real `paper-global.yml`), and
+`converge_backend_frontdoor` writes `online-mode=false` + the secret as designed. The converge never
+ran because the container it runs inside did not have `VELOCITY_SECRET` set.
+

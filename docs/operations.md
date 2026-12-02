@@ -516,7 +516,10 @@ at 1.13, and ViaVersion refuses anything older (measured, `docs/spike-notes.md` 
 version you want to admit therefore has to come through the proxy.
 
 **Proxy a node.** Add its name to `PROXY_NODES` in `configs/pins.env`, commit, deploy it, then
-run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10:
+run the checklist in `docs/superpowers/plans/2026-11-30-velocity-integration.md` §Task 10. The
+deploy restarts the container when the unit's `Environment=` lines changed (it has to: `start` is a
+no-op on a running unit — spike-notes §32), so `online-mode` flips on that deploy; confirm with
+`podman exec <node> printenv VELOCITY_SECRET`, not by grepping the unit file:
 
 ```bash
 uv run pyinfra inventory/hosts.py --limit knighted tasks/gameserver.py

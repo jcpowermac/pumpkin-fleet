@@ -91,8 +91,10 @@ servers duplicate their shared pins on purpose — `tests/test_node_lists_agree.
 ## Gotchas that have already cost time
 
 - **A server-type change needs a restart, and the deploy refuses without one.** `systemctl --user
-  start` is a no-op on a running unit (that is what stops every redeploy bouncing a live server), so
-  a node switched from papermc to fabric keeps serving papermc — and the deploy now catches that and
+  start` is a no-op on a running unit (that is what stops every redeploy bouncing a live server) —
+  which also means a quadlet `Environment=` change reaches no running container until something
+  restarts it; `render_quadlet.start_command` now detects that drift and restarts (spike-notes §32).
+  So a node switched from papermc to fabric keeps serving papermc — and the deploy now catches that and
   refuses, naming `systemctl --user restart <node>.service`. Run it, then re-run the deploy
   (operations.md §5.3). Prove server images on real hardware with `scripts/fleet/45-prove-release.sh`:
   it builds a throwaway VM, boots every game server in it, and destroys it (§5.5).

@@ -279,11 +279,13 @@ server.shell(
     ),
     _sudo=True,
 )
-# `start` on an already-running unit is a no-op, so a redeploy never bounces a live
-# server; a new image arrives through podman-auto-update.timer instead.
+# `start` on an already-running unit is a no-op, so a redeploy never bounces a live server, and
+# a new image arrives through podman-auto-update.timer. That also swallowed every quadlet change
+# until it was fixed: a node added to PROXY_NODES gets a new Environment= line, and the running
+# container never saw it. So this starts, or restarts when the unit and the container disagree.
 server.shell(
-    name=f"Start {node}.service",
-    commands=f"systemctl --user daemon-reload && systemctl --user start {node}.service",
+    name=f"Start {node}.service (restarting it if its unit changed)",
+    commands=render_quadlet.start_command(node, unit),
 )
 # `start` does not fail when the unit's Condition* is unmet — it *skips*, silently and with
 # no retry, so a deploy that started a skipped unit ended green over a server that never came

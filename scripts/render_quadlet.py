@@ -149,6 +149,50 @@ ExecStart=/usr/bin/python3 {FLEET_LIB}/verify-plugins.py --image {image_name} --
     return timer, service
 
 
+def start_command(node: str, unit: str) -> str:
+    """Start `<node>.service`, but only after proving the live container still matches the unit.
+
+    `systemctl --user start` on a running unit is a no-op — deliberately, so a redeploy never
+    bounces a live server. It also silently swallowed every quadlet change a deploy made: adding a
+    node to `PROXY_NODES` pushes `VELOCITY_SECRET` and `PROXY_ONLINE_MODE` into the unit, the
+    container kept booting with the *old* environment, so `online-mode` stayed true and the
+    entrypoint's forwarding converge never ran — while every check the deploy makes afterwards
+    (port open, plugins loaded) passed against that stale container. Measured on knighted,
+    2026-12-02, where three of four nodes had been "deployed" this way and none of them were
+    actually proxied.
+
+    So compare the unit's `Environment=` lines against the running container's and `restart` when
+    they disagree. Image moves stay with `podman-auto-update.timer`: a redeploy that changes
+    nothing still does not cycle a server with players on it.
+    """
+    unit_name = unit.rsplit("/", 1)[-1]
+    env_format = "{{range .Config.Env}}{{println .}}{{end}}"
+    return f"""systemctl --user daemon-reload
+if ! systemctl --user is-active --quiet {node}.service; then
+  systemctl --user start {node}.service; exit $?
+fi
+drift=0
+oldIFS=$IFS
+IFS='\n'
+for kv in $(sed -n 's/^Environment=//p' {unit}); do
+  kv=$(printf '%s' "$kv" | tr -d '"')
+  [ -n "$kv" ] || continue
+  key="${{kv%%=*}}"
+  have=$(podman inspect {node} --format '{env_format}' \
+        | awk -F= -v k="$key" '$1==k{{print substr($0, index($0, "=") + 1); exit}}') || true
+  if [ "$have" != "${{kv#*=}}" ]; then
+    echo "{node}.service: $key changed in {unit_name} — restarting the container"
+    drift=1
+  fi
+done
+IFS=$oldIFS
+if [ "$drift" = 1 ]; then
+  systemctl --user restart {node}.service
+else
+  systemctl --user start {node}.service
+fi"""
+
+
 def handover_command(node: str) -> str:
     """Shell that hands a pre-quadlet `podman run` container over to the unit.
 

@@ -50,7 +50,7 @@
   {
     "name": "neoforge",
     "type": "neoforge",
-    "version": "26.2.0.95-p1",
+    "version": "26.2.0.95-p2",
     "downgrade": "Pinned below the published 26.3.0.115 on purpose: Proxy Compatible Forge, the mod that gives this server Velocity modern forwarding, covers Minecraft up to 26.2, and bumping the loader alone kills the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON.",
     "args": {
       "NEOFORGE_VERSION": "26.2.0.95",
@@ -193,7 +193,7 @@
   {
     "name": "lobby",
     "type": "fabric",
-    "version": "26.3-0.20.1-p3",
+    "version": "26.3-0.20.1-p4",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -264,7 +264,7 @@
   {
     "name": "survival",
     "type": "fabric",
-    "version": "26.3-0.20.1-p1",
+    "version": "26.3-0.20.1-p2",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
