@@ -938,3 +938,19 @@ Two things this was **not**, both worth not chasing again: `_yaml_set` handles P
 `converge_backend_frontdoor` writes `online-mode=false` + the secret as designed. The converge never
 ran because the container it runs inside did not have `VELOCITY_SECRET` set.
 
+
+## 33. `--limit a,b,c` matches nothing, pyinfra says so in one line you will not read, and exits 0
+
+`uv run pyinfra -y inventory/hosts.py --limit knighted,survival,neoforge tasks/gameserver.py` printed
+`No host matches found for --limit pattern: knighted,survival,neoforge` and then ran the empty task
+list through "Beginning operation run" to a results table whose Grand total row is all dashes —
+`Grand total - - - -` — with exit code **0**. Nothing was deployed. Measured 2026-12-02.
+
+So the two signals that a pyinfra run did work are the host list at the top of the output and the
+numbers in the Grand total row; a dash there means zero operations, and zero operations is not an
+error. Deploy the nodes one name at a time (a single name does match), or check the count:
+
+```sh
+uv run pyinfra -y inventory/hosts.py --limit "$n" tasks/gameserver.py 2>&1 | tee /tmp/dep-$n.log
+grep -E "No host matches|Grand total" /tmp/dep-$n.log   # dashes here = nothing happened
+```
