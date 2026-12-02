@@ -39,8 +39,8 @@ DECLARED = {
 def test_expected_jars_come_from_the_manifest_as_canonical_names():
     """The list must be the manifest's `install_as` names, never a versioned filename:
     an upstream name changes with every bump and the check would go blind."""
-    assert verify_plugins.expected_jars(MANIFEST, "papermc") == DECLARED
-    assert "LuckPerms-Bukkit-5.5.71.jar" not in verify_plugins.expected_jars(MANIFEST, "papermc")
+    assert verify_plugins.expected_jars(MANIFEST, "knighted") == DECLARED
+    assert "LuckPerms-Bukkit-5.5.71.jar" not in verify_plugins.expected_jars(MANIFEST, "knighted")
 
 
 def test_image_without_declared_plugins_expects_nothing():
@@ -190,10 +190,10 @@ def test_a_volume_shaped_tree_is_ok(tmp_path):
 
 
 def test_a_fabric_volume_reads_mods(tmp_path):
-    """Fabric seeds /data/mods, and a node can be redeployed with another image: both
-    directories are read, so the check survives an image change."""
+    """Fabric seeds /data/mods, and a node can be redeployed as another server: both
+    directories are read, so the check survives a server-type change."""
     jars = ["fabric-api.jar", "opanel-fabric.jar", "LuckPerms.jar"]
-    out, status = run_cli(tmp_path, jars, CLEAN, image="fabric", expected=set(jars), jar_dir="mods")
+    out, status = run_cli(tmp_path, jars, CLEAN, image="lobby", expected=set(jars), jar_dir="mods")
     assert out.returncode == 0, out.stderr
     assert status == "ok\n", status
 
@@ -319,7 +319,7 @@ def test_the_container_is_a_required_argument_when_the_log_command_is_not_given(
     """The default log command is `podman logs <container>`; deriving it from the data dir
     would silently ask podman for a container named `data`."""
     out = subprocess.run(
-        [sys.executable, "-I", str(VERIFY), "--image", "papermc", "--data-dir", str(tmp_path)],
+        [sys.executable, "-I", str(VERIFY), "--image", "knighted", "--data-dir", str(tmp_path)],
         capture_output=True,
         text=True,
         timeout=60,

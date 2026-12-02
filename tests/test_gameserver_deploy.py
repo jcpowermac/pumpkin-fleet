@@ -162,21 +162,22 @@ def test_the_deploy_installs_and_enables_the_verify_timer():
     ), commands(ops)
 
 
-def test_the_deploy_removes_expected_lists_of_images_this_node_does_not_run():
-    """The expected list is deploy-time state: after an image change a leftover
-    expected-plugins.<other>.txt describes a container that no longer exists."""
+def test_the_deploy_removes_expected_lists_of_servers_this_node_does_not_run():
+    """The expected list is named for the node, so the leftover it can only be: a node that was
+    renamed, or a unit edited by hand. Either way `expected-plugins.<other>.txt` describes a server
+    that no longer runs here, and `fleet-verify` would keep checking a dead set."""
     cleanups = [
         command
         for command in commands(deploy_ops("knighted"))
         if "expected-plugins" in command and " -delete" in command
     ]
-    assert cleanups, "the deploy never removes another image's expected list"
-    assert "! -name 'expected-plugins.papermc.txt'" in cleanups[0]
+    assert cleanups, "the deploy never removes another server's expected list"
+    assert "! -name 'expected-plugins.knighted.txt'" in cleanups[0]
     assert "expected-plugins.*.txt" in cleanups[0]
 
 
 def test_the_expected_list_is_the_manifest_declaration():
-    assert pushed(deploy_ops("knighted"), "/etc/fleet/expected-plugins.papermc.txt").split() == [
+    assert pushed(deploy_ops("knighted"), "/etc/fleet/expected-plugins.knighted.txt").split() == [
         "LuckPerms.jar",
         "ViaBackwards.jar",
         "ViaRewind.jar",
@@ -521,8 +522,9 @@ def _run_image_check(tmp_path, node: str, running: str) -> subprocess.CompletedP
 
 
 def test_switching_a_running_nodes_server_type_refuses_and_names_the_restart(tmp_path):
-    """The lobby cutover: the unit says fabric, the running container is still papermc, and a
-    green deploy here would leave a server of the old type serving players."""
+    """The lobby cutover: the unit names `pumpkin-fleet/lobby`, the running container is still the
+    `papermc` image it pulled before the switch, and a green deploy here would leave a server of the
+    old type serving players."""
     result = _run_image_check(tmp_path, "lobby", "ghcr.io/jcpowermac/pumpkin-fleet/papermc:stable")
     assert result.returncode == 1, result.stdout + result.stderr
     assert "systemctl --user restart lobby.service" in result.stdout, result.stdout
@@ -532,7 +534,7 @@ def test_a_channel_tag_that_has_not_landed_yet_is_a_note_and_not_a_refusal(tmp_p
     """Auto-update moves a running container onto the channel tag on its own; refusing here would
     make every promotion a manual bounce."""
     result = _run_image_check(
-        tmp_path, "lobby", "ghcr.io/jcpowermac/pumpkin-fleet/fabric:stable-next"
+        tmp_path, "lobby", "ghcr.io/jcpowermac/pumpkin-fleet/lobby:stable-next"
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "auto-update" in result.stdout, result.stdout

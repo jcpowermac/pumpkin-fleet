@@ -14,9 +14,9 @@ Two deliberate limits:
   reads /run/fleet-verify.status (and `tasks/verify.py`) instead of the exit code.
 - It never touches /data and never restarts the container: it only reads.
 
-Usage: verify-plugins.py --image papermc --container plugins --data-dir /srv/plugins/data \\
-           [--expected /etc/fleet/expected-plugins.papermc.txt] \\
-           [--log-from "podman logs plugins"] [--status-file /run/fleet-verify.status]
+Usage: verify-plugins.py --image knighted --container knighted --data-dir /srv/knighted/data \\
+           [--expected /etc/fleet/expected-plugins.knighted.txt] \\
+           [--log-from "podman logs knighted"] [--status-file /run/fleet-verify.status]
 """
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def read_until_started(command: str, timeout: float) -> tuple[str, str | None]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Check this node's declared plugins loaded.")
-    parser.add_argument("--image", required=True, help="image name in containers/images.json")
+    parser.add_argument("--image", required=True, help="server name in containers/images.json (this node's name)")
     parser.add_argument("--data-dir", required=True, help="the volume the unit mounts at /data")
     parser.add_argument("--container", help="container name; required unless --log-from is given")
     parser.add_argument("--expected", help="default: /etc/fleet/expected-plugins.<image>.txt")

@@ -117,7 +117,11 @@ def test_the_build_context_and_the_dockerfile_path_agree():
     source ambiguous. A root context with root-relative COPY paths has no such ambiguity."""
     build = _job("build")
     assert "context: ." in build, build
-    assert "file: containers/${{ matrix.image.name }}/Dockerfile" in build, build
+    # A manifest entry is a server, and `name` has no directory: the path is keyed by the entry's
+    # `type`, the base it is built from. Keying it by `name` looks for containers/lobby/Dockerfile.
+    assert "file: containers/${{ matrix.image.type }}/Dockerfile" in build, build
+    # ... while the tags name the server, which is what a node pulls.
+    assert "${{ needs.matrix.outputs.prefix }}/${{ matrix.image.name }}:${{ matrix.image.version }}" in build
     assert not [l for l in build.splitlines() if l.strip().startswith("dockerfile:")], build
 
 

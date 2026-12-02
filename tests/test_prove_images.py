@@ -81,33 +81,39 @@ def main(argv=(), node=None):
     return code, node, out
 
 
-def test_the_rig_proves_every_game_image_in_the_manifest_but_the_proxy():
-    assert prove_images.game_images(IMAGES) == ["papermc", "neoforge", "fabric"]
-    assert proxy_lib.PROXY_NAME not in prove_images.game_images(IMAGES)
-    # A new image is proved by the next run; a game image no type ships is a fleet bug, not a skip.
-    assert set(prove_images.game_images(IMAGES)) == {st.image for st in nodes.SERVER_TYPES.values()}
-    with pytest.raises(SystemExit) as excinfo:
-        prove_images.limits_for(proxy_lib.PROXY_NAME)
-    assert "nodes.py" in str(excinfo.value)
+def test_the_rig_proves_every_server_in_the_manifest_and_nothing_else():
+    proved = [e["name"] for e in prove_images.game_servers(IMAGES)]
+    assert set(proved) == set(nodes.node_names()), "the rig proves the fleet's servers, no more"
+    assert proxy_lib.PROXY_NAME not in proved
+    # Every game type is proved by some server, so a type cannot reach `stable` unproven.
+    assert {e["type"] for e in prove_images.game_servers(IMAGES)} == set(nodes.SERVER_TYPES)
+    # An entry whose type is not a game type is not proved — the proxy has no world to generate.
+    assert prove_images.game_servers([{"name": "velocity", "type": proxy_lib.PROXY_NAME}]) == []
+    with pytest.raises(KeyError) as excinfo:
+        nodes.limits_for_type(proxy_lib.PROXY_NAME)
+    assert "game server type" in str(excinfo.value)
 
 
-def test_each_image_is_booted_with_the_limits_its_server_type_deploys_with():
+def test_each_server_is_booted_with_the_limits_its_type_deploys_with():
     code, node, _ = main()
     assert code == 0, _
     runs = node.run_commands()
-    assert len(runs) == 3
-    paper = next(c for c in runs if "prove-papermc" in c)
+    assert len(runs) == len(nodes.node_names()), runs
+    paper = next(c for c in runs if "prove-knighted" in c)
     for fragment in (
         "--network host",
         "--memory 4g",
         "-e JAVA_MEMORY=2G",
-        "-v prove-papermc:/data:Z",
+        "-v prove-knighted:/data:Z",
         "--stop-timeout 60",
-        f"{nodes.REGISTRY}/papermc:stable-next",
+        f"{nodes.REGISTRY}/knighted:stable-next",
     ):
         assert fragment in paper, paper
     forge = next(c for c in runs if "prove-neoforge" in c)
     assert "--memory 6g" in forge and "-e JAVA_MEMORY=4G" in forge
+    # A second fabric server is proved here too, on the canary, with fabric's limits.
+    survival = next(c for c in runs if "prove-survival" in c)
+    assert "--memory 3g" in survival and "-e JAVA_MEMORY=2G" in survival, survival
 
 
 def test_a_server_with_players_in_it_is_never_stopped():
@@ -145,7 +151,7 @@ def test_a_stop_that_leaves_the_container_up_is_a_failure():
 def test_a_successful_cycle_stops_every_container_cleanly_and_restores_the_node():
     code, node, out = main()
     assert code == 0, out
-    for image in prove_images.game_images(IMAGES):
+    for image in (e["name"] for e in prove_images.game_servers(IMAGES)):
         assert any(c == f"podman stop -t 60 prove-{image}" for c in node.calls), node.calls
     assert not any("FAIL" in line for line in out), out
     assert any("systemctl --user stop knighted.service" in c for c in node.calls)

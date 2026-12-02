@@ -758,3 +758,15 @@ def test_a_pin_that_stops_being_stale_is_reported_as_a_change(monkeypatch, tmp_p
     assert rp.main(["--bump"]) == 0
     entry = json.loads(path.read_text())[0]["plugins"][0]
     assert "stale" not in entry and "note" not in entry, "the flags describe a run, not a history"
+
+
+def test_every_server_entry_names_a_base_the_resolver_knows():
+    """`LOADERS` is keyed by base, not by server: `lobby` is a server, `fabric` is the base its
+    `type` declares. An entry with no `type` resolves by its own name and raises KeyError here
+    loudly; an entry with the wrong one would silently fetch another loader's jars, which
+    `tests/test_node_lists_agree.py` is what catches."""
+    manifest = json.loads((REPO / "containers" / "images.json").read_text())
+    bases = {rp.base_of(entry) for entry in manifest}
+    assert bases <= set(rp.LOADERS), f"bases with no loader: {bases - set(rp.LOADERS)}"
+    assert rp.base_of({"name": "lobby", "type": "fabric"}) == "fabric"
+    assert rp.base_of({"name": "fabric"}) == "fabric"  # the pre-per-server shape

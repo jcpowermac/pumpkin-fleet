@@ -11,7 +11,7 @@ review as a bump PR.
   --bump     rewrite containers/images.json in place, moving an image's -pN when a plugin's
              version, url or sha256 changed or the plugin set grew — a version tag is never
              re-pushed with different bytes
-  --only IMAGE   resolve one image
+  --only SERVER  resolve one server (a manifest entry name, e.g. lobby)
 
 sha256 is the reason this exists: `ADD --checksum` accepts sha256 only, Hangar publishes it,
 Modrinth (sha1/sha512) and GitHub (nothing) do not, so those artifacts are downloaded once
@@ -47,6 +47,13 @@ USER_AGENT = "pumpkin-fleet-bumpbot/1.0 (+https://github.com/jcpowermac/pumpkin-
 HANGAR_SLEEP = 0.26  # Hangar allows 20 requests / 5 s
 # Image -> the loader its plugins must declare. A new image name goes here.
 LOADERS = {"papermc": "paper", "fabric": "fabric", "neoforge": "neoforge", "velocity": "velocity"}
+
+
+def base_of(entry: dict) -> str:
+    """The base a manifest entry is built from — the server family its `type` names, which is what
+    `LOADERS` and `containers/<base>/Dockerfile` are keyed by. A server entry's own name is not in
+    `LOADERS`: `lobby` is a server, `fabric` is its base."""
+    return entry.get("type") or entry["name"]
 # Modrinth tags a Bukkit-API plugin with every loader that can load it.
 LOADER_FAMILIES = {"paper": {"paper", "bukkit", "spigot", "folia", "purpur"}}
 
@@ -298,10 +305,10 @@ def resolve_plugin(p: Plugin, loader: str) -> Plugin:
 
 
 def resolve_manifest(image: dict, problems: list[str] | None = None) -> list[dict]:
-    """Resolve `image`'s plugin list. An entry whose upstream has nothing compatible is returned
-    exactly as committed and its reason is appended to `problems`. Required upstream
+    """Resolve one server entry's plugin list. An entry whose upstream has nothing compatible is
+    returned exactly as committed and its reason is appended to `problems`. Required upstream
     dependencies become new entries."""
-    loader = LOADERS[image["name"]]
+    loader = LOADERS[base_of(image)]
     problems = [] if problems is None else problems
     pending = list(image.get("plugins", []))
     declared = {seed["install_as"]: seed["slug"] for seed in pending}
@@ -453,12 +460,12 @@ def main(argv: list[str] | None = None) -> int:
                       help="resolve and report only; exit 2 when anything is actionable")
     mode.add_argument("--dry-run", action="store_true", help="print the PR body, write nothing")
     mode.add_argument("--bump", action="store_true", help="rewrite containers/images.json in place")
-    parser.add_argument("--only", metavar="IMAGE", help="resolve one image")
+    parser.add_argument("--only", metavar="SERVER", help="resolve one server's manifest entry")
     args = parser.parse_args(argv)
 
     manifest = json.loads(MANIFEST.read_text())
     if args.only and args.only not in {image["name"] for image in manifest}:
-        parser.error(f"--only {args.only!r} is not an image in {MANIFEST.name}: "
+        parser.error(f"--only {args.only!r} is not a server in {MANIFEST.name}: "
                      f"{', '.join(image['name'] for image in manifest)}")
     changes, problems, revised, stale = plan(manifest, args.only)
     print(pr_body(changes, problems, revised, stale), end="")

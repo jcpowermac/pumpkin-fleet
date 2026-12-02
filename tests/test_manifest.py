@@ -21,8 +21,6 @@ SOURCES = {"hangar", "modrinth", "github", "manual"}
 sys.path.insert(0, str(REPO / "scripts"))
 import ci_gate  # noqa: E402
 
-sys.path.insert(0, str(REPO / "scripts" / "fleet"))
-import nodes  # noqa: E402
 # What the resolver (Task 2) writes into every declared plugin.
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 ARTIFACT_HOSTS = {"hangar.papermc.io", "hangarcdn.papermc.io", "cdn.modrinth.com", "github.com"}
@@ -35,11 +33,8 @@ def _plugins():
 
 
 def test_no_pumpkin_anywhere():
-    assert "pumpkin" not in IMAGES
-    images = {st.image for st in nodes.SERVER_TYPES.values()}
-    assert "pumpkin" not in images
-    # Every server type's image must exist in the manifest, or the deploy picks a dead pin.
-    assert images <= set(IMAGES), f"server types with no image: {images - set(IMAGES)}"
+    for name, entry in IMAGES.items():
+        assert "pumpkin" not in json.dumps(entry).lower(), name
 
 
 def test_plugin_seed_shape():
@@ -63,15 +58,22 @@ def test_a_declared_downgrade_says_why():
     """`"downgrade": "<why>"` is the manifest's only way to say "this version is lower on
     purpose" (ci_gate refuses every other backwards move), and ci_gate prints it on every CI
     run — a reason like "see above" would be shouted at a human and teach them nothing."""
-    for image in IMAGES:
+    for image in IMAGES.values():
         if "downgrade" in image:
             reason = image["downgrade"].strip()
             assert len(reason) > 20, (image["name"], reason)
             assert image["name"] == "neoforge", "a new downgrade needs a ruling in the plan"
 
 
-def test_the_fleet_images_are_the_ones_the_deploy_names():
-    assert set(IMAGES) == {"papermc", "fabric", "velocity", "neoforge"}
+def test_every_entry_declares_a_base_that_is_built():
+    """A manifest entry is a server, and its `type` is the base the workflow builds: the path in
+    `containers/<type>/Dockerfile` and the server family whose version `args` pin. (That the entries
+    are exactly the fleet's nodes is `tests/test_node_lists_agree.py`'s question, asked of every node
+    list at once; this is the manifest's own shape.)"""
+    for name, image in IMAGES.items():
+        base = image.get("type")
+        assert base, f"{name} declares no type, so the workflow has no Dockerfile to build it from"
+        assert (REPO / "containers" / base / "Dockerfile").is_file(), f"{name}: containers/{base}/Dockerfile"
 
 
 def test_plugin_images_carry_a_plugin_revision():
@@ -101,20 +103,21 @@ def test_the_panel_is_on_every_image_upstream_builds_for():
     as an oversight. `tasks/gameserver.py` opens 3000/tcp from this list, so a node that gains
     the plugin also gains its port, and one that lost it gets the port closed again."""
     declared = {name: {p["name"] for p in image.get("plugins", [])} for name, image in IMAGES.items()}
-    assert declared["papermc"] >= {"opanel"}, declared["papermc"]
-    assert declared["fabric"] >= {"opanel"}, declared["fabric"]
+    for server, jar in (("knighted", "opanel-paper.jar"), ("lobby", "opanel-fabric.jar"),
+                        ("survival", "opanel-fabric.jar")):
+        assert declared[server] >= {"opanel"}, (server, sorted(declared[server]))
+        # install_as names the loader, so a jar built for another loader can never land here.
+        jars = [p["install_as"] for p in IMAGES[server]["plugins"] if p["name"] == "opanel"]
+        assert jars == [jar], (server, jars)
     for name in ("neoforge", "velocity"):
         assert "opanel" not in declared[name], f"{name} has no OPanel artifact upstream"
         why = {e["name"]: e["_note"] for e in IMAGES[name].get("excluded", [])}
         assert "OPanel" in why and len(why["OPanel"]) > 60, f"{name}: the gap needs a real reason"
-    # install_as names the loader, so a jar built for another loader can never land here.
-    paper = [p["install_as"] for p in IMAGES["papermc"]["plugins"] if p["name"] == "opanel"]
-    assert paper == ["opanel-paper.jar"], paper
 
 
 def test_excluded_plugins_stay_excluded():
     excluded = {name: {e["name"] for e in image.get("excluded", [])} for name, image in IMAGES.items()}
-    assert excluded["papermc"] == {"EssentialsX", "Vault"}
+    assert excluded["knighted"] == {"EssentialsX", "Vault"}
     for name, image in IMAGES.items():
         assert not excluded[name] & {p["name"] for p in image.get("plugins", [])}, name
 
@@ -125,7 +128,7 @@ def test_plugin_declaring_images_bake_them():
     # and ship a server with none of them, and an image without plugins must not carry
     # the stage, because the stage refuses an empty arg.
     for name, image in IMAGES.items():
-        dockerfile = (REPO / "containers" / name / "Dockerfile").read_text()
+        dockerfile = (REPO / "containers" / image["type"] / "Dockerfile").read_text()
         if image.get("plugins"):
             assert "AS plugins" in dockerfile and "PLUGIN_TRIPLETS" in dockerfile, name
         else:
@@ -138,16 +141,16 @@ def test_plugins_stage_rejects_a_ragged_triplet_list():
     # builds green with an empty plugin dir, which the seed reads as "ship nothing".
     for name, image in IMAGES.items():
         if image.get("plugins"):
-            dockerfile = (REPO / "containers" / name / "Dockerfile").read_text()
+            dockerfile = (REPO / "containers" / image["type"] / "Dockerfile").read_text()
             assert 'PLUGIN_TRIPLETS is not a list of triples' in dockerfile, name
 
 
-def test_papermc_plugin_set_is_exact():
+def test_knighted_plugin_set_is_exact():
     # ViaBackwards and ViaRewind are declared here rather than conjured by the resolver:
     # Hangar calls them optional dependencies of ViaVersion, which describes ViaVersion's
     # packaging, not what this fleet wants loaded (older clients need ViaBackwards).
-    assert {p["name"] for p in IMAGES["papermc"]["plugins"]} == {
+    assert {p["name"] for p in IMAGES["knighted"]["plugins"]} == {
         "LuckPerms", "ViaVersion", "ViaBackwards", "ViaRewind", "opanel"}
-    assert {p["install_as"] for p in IMAGES["papermc"]["plugins"]} == {
+    assert {p["install_as"] for p in IMAGES["knighted"]["plugins"]} == {
         "LuckPerms.jar", "ViaVersion.jar", "ViaBackwards.jar", "ViaRewind.jar",
         "opanel-paper.jar"}

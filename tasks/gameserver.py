@@ -39,8 +39,9 @@ IMAGES = json.loads((REPO / "containers" / "images.json").read_text())
 REGISTRY = nodes.REGISTRY
 
 # What runs on this node comes from the fleet's node table: a node names a server type, and the type
-# names the image and the limits it needs (scripts/fleet/nodes.py). A node never names an image, so two
-# servers of one type cannot drift apart by a memory limit.
+# names its base image and the limits it needs (scripts/fleet/nodes.py). The image it pulls is named
+# for the node — `pumpkin-fleet/lobby` is the manifest entry whose `type` is `fabric` — so each server's
+# plugin set is its own, while two servers of one type still cannot drift apart by a memory limit.
 
 
 def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
@@ -56,7 +57,10 @@ def _push(name: str, text: str, dest: str, *, sudo: bool) -> None:
 
 
 node = host.name
-image_name, mem, java_mem = nodes.limits_for(node)
+_, mem, java_mem = nodes.limits_for(node)
+# A server's image is named for the server. `expected-plugins.<name>.txt`, `fleet-verify@<name>` and
+# `verify-plugins --image` all take it, so two servers of one base are verified against their own sets.
+image_name = node
 # --- the proxy's front door -----------------------------------------------
 # A node the fleet put behind the proxy runs with online-mode=false, so its logins are only as
 # good as the secret the proxy signed them with. Fetch it before anything that could start the

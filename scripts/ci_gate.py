@@ -89,6 +89,17 @@ def gate(base: list[dict], head: list[dict]) -> list[GateError]:
         name, version = image["name"], image.get("version") or ""
         plugins = _plugins(image)
 
+        # A server image is its base's Dockerfile built with that server's plugin triples, and the
+        # workflow builds `containers/<type>/Dockerfile` from this key. A typo here is a build that
+        # fails on a missing path in a runner log, so say what is missing here instead.
+        base = image.get("type") or name
+        if not (Path(__file__).resolve().parents[1] / "containers" / base / "Dockerfile").is_file():
+            errors.append(GateError(
+                name,
+                f"{name} declares type {base!r} and there is no containers/{base}/Dockerfile to "
+                "build it from; type is the server family, one of the directories under containers/",
+            ))
+
         for plugin in plugins:
             sha = plugin.get("sha256") or ""
             if not HEX64.match(sha):

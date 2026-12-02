@@ -12,6 +12,7 @@ The scripts' own usage strings are checked too: an operator told "this fleet: lo
 neoforge" while the fleet says otherwise is told wrong by the one message written to recover them.
 """
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -107,6 +108,57 @@ def test_the_pins_that_name_a_node_name_a_real_one():
         )
     stray = [n for n in render_quadlet.pin("PROXY_NODES").split() if n not in nodes.NODE_TYPES]
     assert not stray, f"PROXY_NODES names no such node: {stray}"
+
+
+def test_the_manifest_is_exactly_the_fleet_plus_the_proxy():
+    """`containers/images.json` is a node list too: one entry per server, each declaring the base
+    it is built from. A node with no entry has an image CI never builds (the deploy fails on the
+    pull); an entry with no node is bytes nobody deploys; a wrong `type` builds a Paper server and
+    tags it `survival`."""
+    entries = json.loads((REPO / "containers" / "images.json").read_text())
+    servers = {e["name"]: e for e in entries}
+    assert set(servers) == {*nodes.node_names(), "velocity"}, (
+        f"servers not in the fleet: {set(servers) - {*nodes.node_names(), 'velocity'}}, "
+        f"nodes with no image: {set(nodes.node_names()) - set(servers)}"
+    )
+    for name in nodes.node_names():
+        assert servers[name].get("type") == nodes.type_for(name), (
+            f"{name} declares type {servers[name].get('type')!r} but nodes.py says "
+            f"{nodes.type_for(name)!r}"
+        )
+    # Every declared base is built by a server, and every base is a Dockerfile.
+    for base in nodes.SERVER_TYPES:
+        assert any(e.get("type") == base for e in entries), f"no server is built from {base}"
+        assert (REPO / "containers" / base / "Dockerfile").is_file(), f"containers/{base}/Dockerfile"
+
+
+def test_two_servers_of_one_base_agree_on_every_plugin_they_both_declare():
+    """Each server declares its whole plugin set, so the shared pins are duplicated on purpose — and
+    duplication is only safe while the bot keeps them equal and a human edit that breaks it fails.
+    Two `fabric` servers running different `fabric-api` builds is precisely what the type exists to
+    prevent, and nothing but this test notices."""
+    entries = json.loads((REPO / "containers" / "images.json").read_text())
+    by_base: dict[str, list[dict]] = {}
+    for entry in entries:
+        by_base.setdefault(entry.get("type", ""), []).append(entry)
+    for base, group in by_base.items():
+        if len(group) < 2:
+            continue
+        shared_args = {name: {e["name"]: (e.get("args") or {}).get(name) for e in group} for name in group[0].get("args", {})}
+        drift = {k: v for k, v in shared_args.items() if len(set(v.values())) > 1}
+        assert not drift, f"servers of base {base} disagree on their base args: {drift}"
+        pins: dict[str, dict[str, tuple]] = {}
+        for entry in group:
+            for plugin in entry.get("plugins", []):
+                pins.setdefault(plugin["name"], {})[entry["name"]] = (
+                    plugin.get("version"),
+                    plugin.get("url"),
+                    plugin.get("install_as"),
+                    plugin.get("sha256"),
+                )
+        shared = {p: v for p, v in pins.items() if len(v) > 1}
+        drift = {p: v for p, v in shared.items() if len(set(v.values())) > 1}
+        assert not drift, f"servers of base {base} declare the same plugin with different pins: {drift}"
 
 
 def test_the_scripts_tell_the_operator_the_real_node_names():

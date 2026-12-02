@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Boot and confirm every game image the fleet runs, on one node, one at a time.
+"""Boot and confirm every game server image the fleet runs, on one node, one at a time.
 
 Why this exists: the canary is a *node*, so the pre-promotion channel only ever exercised the one
-image that node ran, and every other server type reached `stable` unproven. This proves the type
-instead. For each game image: boot it, confirm a real Minecraft status ping answers, stop it
+server that node ran, and every other server reached `stable` unproven. This proves them all, from
+one machine. For each server image: boot it, confirm a real Minecraft status ping answers, stop it
 cleanly, next. Only one can run at a time — the servers use `Network=host` and all bind the backend
 port — so the cycle is start, confirm, stop, and that order is not a style choice.
 
@@ -36,7 +36,6 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "fleet"))
 import nodes  # noqa: E402
-import proxy as proxy_lib  # noqa: E402
 import render_quadlet  # noqa: E402
 
 MC_PING = "/usr/local/lib/fleet/mc-ping.py"
@@ -48,28 +47,16 @@ TIMEOUT_SECONDS = 300
 LOG_TAIL = 40
 
 
-def game_images(manifest: list[dict]) -> list[str]:
-    """Every `containers/images.json` entry except the proxy, in file order.
+def game_servers(manifest: list[dict]) -> list[dict]:
+    """The `containers/images.json` entries this rig boots, in file order.
 
-    Derived, not restated: an image added to the manifest is proved by the next run. The proxy is
-    the one exclusion — it has no world to generate and answers on its own bind port.
+    Derived, not restated: a server added to the manifest is proved by the next run. The test is its
+    `type`, so the proxy falls out on its own (its type is not a game type — it has no world to
+    generate and answers on its own bind port) and no image name is hardcoded here. A server whose
+    type is missing or unknown to `nodes.py` is skipped by that same rule, and
+    `tests/test_node_lists_agree.py` is what makes that impossible to miss.
     """
-    return [entry["name"] for entry in manifest if entry["name"] != proxy_lib.PROXY_NAME]
-
-
-def limits_for(image: str) -> nodes.ServerType:
-    """The limits of the server type that ships as this image.
-
-    A game image with no type in `nodes.py` is a fleet inconsistency, and guessing its memory is
-    how a proof passes on limits no node will ever run it with.
-    """
-    for server_type, limits in nodes.SERVER_TYPES.items():
-        if limits.image == image:
-            return limits
-    raise SystemExit(
-        f"{image} is in containers/images.json but no server type in scripts/fleet/nodes.py ships "
-        "it, so its container limits are unknown — add the type, or list the image as not a game server"
-    )
+    return [entry for entry in manifest if entry.get("type") in nodes.SERVER_TYPES]
 
 
 def ssh(host: str, command: str) -> list[str]:
@@ -111,9 +98,9 @@ def describe(payload: dict) -> str:
     return f"motd={text[:40]!r} players={online}"
 
 
-def prove(image: str, channel: str, host: str, run, log, sleep=time.sleep) -> tuple[bool, str]:
-    """Boot one image, confirm it answers, stop it cleanly. Returns (passed, one-line summary)."""
-    limits = limits_for(image)
+def prove(image: str, channel: str, host: str, run, log, limits: nodes.ServerType,
+          sleep=time.sleep) -> tuple[bool, str]:
+    """Boot one server image, confirm it answers, stop it cleanly. Returns (passed, one-line summary)."""
     name = f"prove-{image}"
     reference = f"{nodes.REGISTRY}/{image}:{channel}"
     _run(run, host, f"podman rm -f {name} >/dev/null 2>&1 || true")
@@ -178,15 +165,18 @@ def main(argv: list[str] | None = None, run=subprocess.run, log=print, sleep=tim
     host = render_quadlet.pin(f"IP_{node.upper()}")
     channel = args.channel or render_quadlet.pin("FLEET_CHANNEL_CANARY")
     manifest = json.loads((REPO / "containers" / "images.json").read_text())
-    images = game_images(manifest)
+    servers = game_servers(manifest)
+    images = [entry["name"] for entry in servers]
+    # Limits come from the same table the deploy uses, per server: guessing one is how a proof passes
+    # on memory no node will ever run that image with.
+    limits = {entry["name"]: nodes.limits_for_type(entry["type"]) for entry in servers}
 
     if args.dry_run:
         log(f"would prove on {node} ({host}): {', '.join(images)} at {channel}")
         for image in images:
-            limits = limits_for(image)
             log(
                 f"  stop {node}.service, then podman run -d --name prove-{image} --network host "
-                f"--memory {limits.memory} -e JAVA_MEMORY={limits.java_memory} "
+                f"--memory {limits[image].memory} -e JAVA_MEMORY={limits[image].java_memory} "
                 f"-v prove-{image}:/data:Z {nodes.REGISTRY}/{image}:{channel}; "
                 f"poll mc-ping; podman stop -t 60 prove-{image}"
             )
@@ -209,7 +199,7 @@ def main(argv: list[str] | None = None, run=subprocess.run, log=print, sleep=tim
             return 1
         stopped = True
         for image in images:
-            passed, note = prove(image, channel, host, run, log, sleep=sleep)
+            passed, note = prove(image, channel, host, run, log, limits[image], sleep=sleep)
             log(f"{'ok  ' if passed else 'FAIL'} {note}")
             results.append(passed)
     finally:

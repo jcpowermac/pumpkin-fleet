@@ -18,11 +18,15 @@ REGISTRY = "ghcr.io/jcpowermac/pumpkin-fleet"
 
 
 class ServerType(NamedTuple):
-    """`memory` is the podman `--memory` limit, `java_memory` the `JAVA_MEMORY` the entrypoint gives the
-    JVM. Both travel with the type, because what a server needs is a property of the software, not of
-    the VM it happens to run on."""
+    """`base` is the server family: `containers/<base>/Dockerfile`, and the base whose version the
+    manifest entry pins. `memory` is the podman `--memory` limit and `java_memory` the `JAVA_MEMORY`
+    the entrypoint gives the JVM. All three travel with the type, because what a server needs is a
+    property of the software, not of the VM it happens to run on.
 
-    image: str
+    Note what is *not* here: the image reference. A server's image is named for the server
+    (`pumpkin-fleet/lobby`), so its plugin set is its own and the type stays a base, not a tag."""
+
+    base: str
     memory: str
     java_memory: str
 
@@ -33,7 +37,8 @@ SERVER_TYPES = {
     "papermc": ServerType("papermc", "4g", "2G"),
 }
 
-# Name a type, never an image. Ordered: this is the proxy's backend order (see the module docstring).
+# Name a type, never an image: the image is the node's own name in `containers/images.json`.
+# Ordered: this is the proxy's backend order (see the module docstring).
 NODE_TYPES = {
     "lobby": "fabric",
     "knighted": "papermc",
@@ -59,5 +64,16 @@ def type_for(node: str) -> str:
 
 
 def limits_for(node: str) -> ServerType:
-    """The container limits that node's server type needs."""
-    return SERVER_TYPES[type_for(node)]
+    """The base, limits and container type that node's server type needs."""
+    return limits_for_type(type_for(node))
+
+
+def limits_for_type(server_type: str) -> ServerType:
+    """The same limits seen from a manifest entry, which declares a `type` rather than a node."""
+    try:
+        return SERVER_TYPES[server_type]
+    except KeyError:
+        raise KeyError(
+            f"{server_type!r} is not a game server type ({', '.join(SERVER_TYPES)}) — "
+            "a manifest entry with any other type is built but deployed by nothing"
+        ) from None
