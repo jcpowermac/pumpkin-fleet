@@ -48,8 +48,8 @@ image, start a container, confirm the server really answers, stop it, next type.
 
 - Preserving or migrating any world, plugin or permission state. Data is disposable by
   operator decision (2026-12-01).
-- Per-node plugin sets. `containers/images.json` stays per image, so lobby and survival —
-  both fabric — get the identical mod set. Nothing in this design needs them to differ.
+- ~~Per-node plugin sets.~~ **Superseded the same day** — see *Amendment (2026-12-01)* below: each
+  server gets its own plugin set, built as its own image.
 - Wiring the proof into `scripts/promote.sh`. Promotion is registry-side and offline;
   making it ssh into a node and run containers would couple a rollback path to fleet
   uptime. The proof's exit code is the gate, run by hand or by timer, and the runbook says
@@ -180,6 +180,46 @@ currently says `lobby -> papermc`. `README.md` node list.
   but a fresh `server.properties` is what a rebuilt node gets, so lobby's settings and a
   rebuilt node's will differ until someone resets the file.
 
+## Amendment (2026-12-01): every server gets its own plugins
+
+The operator's second requirement — each Minecraft server has its own plugins — amends
+"No per-node plugin divergence in v1" in
+`docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md`:31, and voids this design's
+non-goal about it. The server-type level above is what makes it cheap: a node names a type, the
+type is a base image, and the node's own image carries its own plugin set.
+
+**Built as one image per server.** `containers/images.json` gains an entry per node — `lobby`,
+`knighted`, `survival`, `neoforge` (plus `velocity`, which is not a game server) — each declaring
+`"type": "<base>"`, which names `containers/<base>/Dockerfile` and the base server's build args.
+The Dockerfiles and their `PLUGIN_TRIPLETS` plugin stages do not change at all: a per-server image
+is the type's Dockerfile built with that server's plugin triples and tagged `pumpkin-fleet/<node>`.
+
+Why this and not a deploy-time overlay pushing jars into the data dir: baking keeps the one
+invariant the whole control plane rests on — plugins are CI-resolved, sha256-verified, carried
+inside the image, and delivered to a running node by `podman-auto-update.timer` with no ssh.
+A pushed overlay would deliver plugins through the deploy instead, drop checksum verification to
+run time, and leave `AutoUpdate` shipping half the change. Cost: the build matrix is four game
+images instead of three (lobby and survival share the fabric base layer, so the extra cost is the
+plugin stage and the push), and a promote names a server, not a type.
+
+**Manifest duplication is deliberate, and the pipeline makes it safe.** Two fabric servers each
+declare their full plugin set, so `lobby`'s entry reads as exactly what `lobby` runs and the build
+needs no inheritance lookup. The shared pins are machine-maintained — the bump bot resolves every
+entry against the same upstream — and `tests/test_node_lists_agree.py` refuses two servers of one
+type disagreeing about a plugin they both declare, or about the base server version. Full plugin
+inheritance (a base entry that node entries extend) was rejected: it needs merge logic in the
+resolver, the gate and the workflow's jq to save ~40 lines of JSON the bot writes anyway.
+
+Consequences that follow from the manifest shape, all of them wanted:
+- `expected-plugins.<name>.txt` and `verify-plugins.py --image` become node-scoped, so two fabric
+  servers with different jars are each checked against their own set.
+- `scripts/resolve_plugins.py` resolves per server: a bump PR updates `lobby` and `survival`
+  separately, and `--only` names a server.
+- `scripts/fleet/prove-images.py` proves server images, so `survival`'s image is proved even
+  though the canary is `knighted`. The proxy drops out because its `type` is not a game type, not
+  because a name is hardcoded.
+- A channel moves per server: `stable-next` for `survival` is only as proven as §5.13 makes it.
+
 ## Calls made in this design (not operator decisions)
 
 - Reuse 202/.55 and 203/.56 for knighted and survival; keep `PROXY_NODES=lobby`,
@@ -190,4 +230,8 @@ currently says `lobby -> papermc`. `README.md` node list.
   on a 4096 MB VM would fail for memory and read as an image failure.
 - Proof volumes persist between runs; no `--fresh` flag, the reset is documented.
 - One timeout (300 s) for all types, not per-type tuning, until a type proves it needs one.
-- The rig's image list comes from `containers/images.json` minus `velocity`.
+- The rig's image list comes from the manifest entries whose `type` is a game type in `nodes.py`
+  (`velocity` is not one), so no image name is hardcoded in the rig.
+- A server's image is named for the server (`pumpkin-fleet/lobby`), and its `type` names the
+  Dockerfile and the base server version. The registry path is never hand-written twice:
+  `nodes.py` holds the registry, the manifest holds the names.

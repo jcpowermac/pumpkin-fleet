@@ -97,3 +97,39 @@
 - [ ] **Step 3: Write the cutover steps** into `docs/operations.md` where the proxy/lobby cutover lives: redeploy lobby, **`systemctl --user restart lobby.service`**, check fabric loaded, then create 202–204 in the order `15-ensure-data-disks.sh` → deploy → `20-create-nodes.sh` headers give, then run the rig against `stable` before the next promotion.
 - [ ] **Step 4: Update `AGENTS.md`** where it says `WORKLOADS` maps `lobby -> papermc`, and record that per-node plugin sets are now in scope (they amend "No per-node plugin divergence in v1" in `docs/superpowers/specs/2026-11-26-fleet-plugin-gitops-design.md:31`).
 - [ ] **Step 5: Full suite green; commit** `docs(fleet): the new node table, the proof rig, and the lobby cutover`
+
+---
+
+# Task 5: one image per server (the amendment)
+
+Manifest design: see the spec's *Amendment (2026-12-01)*. Every entry in
+`containers/images.json` becomes a server — `lobby`, `knighted`, `survival`, `neoforge`,
+`velocity` — declaring `"type": "<base>"`, which names `containers/<base>/Dockerfile` and the
+base's build args. A server's image reference is its own name.
+
+**Files:**
+- Modify: `containers/images.json` (split `papermc`→`knighted`, `fabric`→`lobby`+`survival`; add `type` to every entry)
+- Modify: `scripts/fleet/nodes.py` (`ServerType.base` replaces `.image`; `limits_for_type`), `tasks/gameserver.py` (a node's image is the node), `scripts/fleet/prove-images.py` (game images = entries whose type is a game type)
+- Modify: `scripts/resolve_plugins.py` (resolve by base), `scripts/ci_gate.py` (a `type` must name a Dockerfile), `.github/workflows/containers.yml` (`file: containers/<type>/Dockerfile`)
+- Test: `tests/test_node_lists_agree.py`, `tests/test_manifest.py`, `tests/test_nodes_table.py`, `tests/test_prove_images.py`, `tests/test_resolver.py`, `tests/test_verify_plugins.py`, `tests/test_gameserver_deploy.py`, `tests/test_ci_gate.py`
+
+**Interfaces:**
+- Consumes: nothing outside this repo.
+- Produces: `nodes.ServerType(base: str, memory: str, java_memory: str)`; `nodes.limits_for_type(server_type: str) -> ServerType`; `prove_images.game_images(manifest) -> list[str]` (server names, in manifest order); manifest key `type` on every entry (the workflow reads it).
+
+- [ ] **Step 1:** `nodes.py` — `ServerType.base` (the Dockerfile dir and server family), `limits_for_type()` beside `limits_for()`, and the docstring line that a server's image is named for the server. Update `tests/test_nodes_table.py` (limits compare as `(base, mem, heap)`) and keep `test_every_declared_type_is_built_and_used` asserting every declared base is used by a node — now also checked against the manifest in Task 6's guard.
+- [ ] **Step 2:** `containers/images.json` — rename `papermc`→`knighted` and `fabric`→`lobby`, add `survival` as a copy of `lobby` at `26.3-0.20.1-p1`, add `"type"` to all five entries (`knighted: papermc`, `lobby`/`survival: fabric`, `neoforge: neoforge`, `velocity: velocity`). Keep every plugin pin byte-identical to what it replaced; `knighted` keeps the `-p4` series, `lobby` the `-p3`.
+- [ ] **Step 3:** Extend `tests/test_node_lists_agree.py` with the manifest as a seventh node list: every node has an entry, every entry names a node or is `velocity`, each entry's `type` equals `NODE_TYPES[node]`, and two servers sharing a base declare identical pins (url+sha256+install_as) for every plugin they both declare, plus the same base args. Write it before Step 4's code changes and after Step 2 so it fails on the missing `type` keys first.
+- [ ] **Step 4:** `scripts/resolve_plugins.py` — resolve with the entry's `type` where it used `image["name"]` (`LOADERS` is keyed by base); `--only` keeps naming a server, and its help says so. Run `uv run python scripts/resolve_plugins.py --check`; expect the same verdict as before the change (nothing actionable) and no network needed for `--dry-run` of a single server.
+- [ ] **Step 5:** `scripts/ci_gate.py` — one new rule: an entry whose `type` has no `containers/<type>/Dockerfile` is refused, naming the path. Test in `tests/test_ci_gate.py` both ways (a `type` with no Dockerfile errors; a valid one does not).
+- [ ] **Step 6:** `.github/workflows/containers.yml` — `file: containers/${{ matrix.image.type }}/Dockerfile`, and one comment line saying a server image is its base's Dockerfile with the server's plugin triples.
+- [ ] **Step 7:** `tasks/gameserver.py` — the node's image is the node: drop the manifest-name lookup for the reference, keep `expected-plugins.<node>.txt` and `verify-plugins --image <node>`. Update `tests/test_gameserver_deploy.py` (the expected-list file and `fleet-verify` unit name the node, and the OPanel firewall rule follows the node's own entry: `lobby` opens 3000, `knighted` closes it).
+- [ ] **Step 8:** `scripts/fleet/prove-images.py` — `game_images` returns the manifest entries whose `type` is in `SERVER_TYPES` (no `velocity` literal), and `prove()` takes limits from the entry's type. Update `tests/test_prove_images.py`: the proved set is the four servers, a `type` no server uses is not proved, and the limits assertion follows each server's type.
+- [ ] **Step 9:** `uv run pytest -q` green; `bash tests/test_plugin_seed.sh`, `tests/test_promote.sh`, `tests/test_create_nodes_render.sh` green. Commit `feat(containers): one image per server, each with its own plugins`.
+
+# Task 6: document the per-server build
+
+- [ ] `containers/README.md`: the manifest is per **server**, `type` names the base Dockerfile, two servers of one base are two images sharing layers; the bump bot resolves per server.
+- [ ] `docs/operations.md`: §1 registry line (`pumpkin-fleet/<server>`), §4.2/§4.3 diagrams (`knighted` converges on `stable-next`; promote names a server), §5.1/§5.2 (a plugin bump touches one server's entry; `--only <server>`), §5.5/§5.6 (promote and roll back per server — four digests, four dispatches), §6 rows for `resolve_plugins.py --only <server>` and `verify-plugins.py --image <server>`, §5.13 (the rig proves server images).
+- [ ] `AGENTS.md`: replace the "mechanism is not decided" scope note with the decision and its consequence for `images.json`.
+- [ ] Full suite green; commit `docs(containers): how a per-server image is built, promoted and verified`.
