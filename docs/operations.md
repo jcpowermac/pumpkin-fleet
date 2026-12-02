@@ -387,6 +387,29 @@ gh workflow run containers.yml -f image=knighted -f digest=sha256:<digest>
 
 Same shape for the OS: `gh workflow run os.yml -f digest=sha256:<latest's digest>`.
 
+**Which digest is each channel, actually.** A tag list cannot answer this and neither can a node: `stable`
+is a name someone moved, and the registry keeps old version tags forever (`neoforge:26.3.0.115` and
+`velocity:4.3.1-45` sit in the registry promoted by nothing). Compare digests against the manifest —
+`stable` must equal the pinned version tag, which is the whole meaning of "the fleet runs what git pins":
+
+```bash
+for s in knighted lobby survival neoforge velocity; do
+  v=$(jq -r --arg n "$s" '.[]|select(.name==$n).version' containers/images.json)
+  t=$(curl -s "https://ghcr.io/token?scope=repository:jcpowermac/pumpkin-fleet/$s:pull" | jq -r .token)
+  d() { curl -s -o /dev/null -D - -H "Authorization: Bearer $t" \
+        -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+        "https://ghcr.io/v2/jcpowermac/pumpkin-fleet/$s/manifests/$1" | tr -d '\r' \
+        | awk 'tolower($1)=="docker-content-digest:"{print substr($2,8,8)}'; }
+  printf '%-9s %-14s stable=%s %s=%s\n' "$s" "$v" "$(d stable)" "$v" "$(d "$v")"
+done
+# knighted  26.3-258-p4    stable=2ef2465f 26.3-258-p4=2ef2465f      <- equal: seeded or promoted
+# neoforge  26.2.0.95-p1   stable=8719e2b2 26.2.0.95-p1=8719e2b2
+```
+
+Unequal digests mean either a promotion moved `stable` (expected, that is the job) or the seeding went to
+the wrong digest (fixed by another promote dispatch). What a node runs is the digest it knows:
+`ssh core@<ip> "podman inspect --format '{{.ImageDigest}}' <node>"`.
+
 ### 5.6 Roll back
 
 `gh workflow run containers.yml -f image=<server> -f digest=sha256:<digest of an older published

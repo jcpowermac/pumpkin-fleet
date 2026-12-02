@@ -14,7 +14,7 @@ nodes now exist and are deployed.
 | | |
 |---|---|
 | Game nodes | `201 lobby` **Fabric** (cut over from Paper), `202 knighted` Paper (**canary**, `stable-next`), `203 survival` Fabric, `204 neoforge` NeoForge 26.2 — all `active`, all `fleet-verify` `ok`, all answering a status ping with 0 players |
-| Images | `pumpkin-fleet/{lobby,knighted,survival,neoforge,velocity}`, all with `stable` seeded (`knighted` also `stable-next`); proven on real hardware by `scripts/fleet/prove-images.py --channel stable --node neoforge` → **4/4 answered, stopped clean** |
+| Images | `pumpkin-fleet/{lobby,knighted,survival,neoforge,velocity}`, all with `stable` seeded to the digest of their pinned version tag — checked digest-for-digest, operations.md §5.5 (`knighted` also `stable-next`); proven on real hardware by `scripts/fleet/prove-images.py --channel stable --node neoforge` → **4/4 answered, stopped clean** |
 | VMs | `202`/`203` created 2026-12-02 at 4 GB, `204` at **8 GB** (`MEM_MB_NEOFORGE`, because its container limit is 6 g). World zvols `pool/mcdata/{lobby,knighted,survival,neoforge}`, attached as `scsi1`, formatted blank on first deploy — **still 0 snapshots, 0 backup jobs** |
 | Proxy | `velocity.toml` now lists `lobby knighted survival neoforge` (it had served `plugins`/`vanilla` since the rename until restarted — spike-notes §28). `online-mode=true`, `player-info-forwarding-mode="modern"`, and `lobby` has `online-mode=false` with the secret in `config/FabricProxy-Lite.toml` — the identity path is intact |
 | lobby's old Paper world | set aside, not deleted: `/var/srv/lobby/data/world.paper-pre-fabric` (Fabric would not load it — spike-notes §27) |

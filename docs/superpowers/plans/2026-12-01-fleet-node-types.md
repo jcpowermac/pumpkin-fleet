@@ -163,8 +163,18 @@ Sequence that actually ran, in order:
 2. `gh workflow run containers.yml -f image=<lobby|knighted|survival>` — force-builds, because the
    matrix for the split's own push was empty: its `tests` job was red on shellcheck (spike-notes §29).
 3. One promote dispatch per server to seed `stable` on the new names (a digest retag, no build).
-   `neoforge` needed a rebuild first: its manifest pin had moved (26.2.0.95 → 26.3.0.115 upstream) and
-   the pinned version tag had never been published.
+   Checked against the registry afterwards, not assumed: for all five servers `:stable` and the
+   manifest-pinned version tag are **the same digest** —
+
+   ```
+   knighted  26.3-258-p4      2ef2465f   lobby   26.3-0.20.1-p3  62f43629
+   survival  26.3-0.20.1-p1   6744d680   neoforge 26.2.0.95-p1   8719e2b2
+   velocity  4.3.1-45-p2      8de62a96
+   ```
+
+   and every node runs `pumpkin-fleet/<node>:stable` answering with that version (26.3 ×3, 26.2, 4.3.1).
+   The registry also holds `neoforge:26.3.0.115` and `velocity:4.3.1-45{,-p1}`: tags from earlier builds,
+   promoted by nothing, so an unqualified "the newest tag upstream" is not what the fleet is running.
 4. `tasks/gameserver.py` per node. `--limit survival,neoforge` is not a selector in pyinfra 3.11
    (nor is `--group`); one host per run.
 5. `prove-images.py --channel stable --node neoforge` → 4/4. Run it on `204` rather than the canary:
