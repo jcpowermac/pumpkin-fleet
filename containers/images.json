@@ -2,7 +2,7 @@
   {
     "name": "knighted",
     "type": "papermc",
-    "version": "26.3-258-p5",
+    "version": "26.3-258-p6",
     "args": {
       "PAPER_VERSION": "26.3-258",
       "PAPER_SHA256": "c5df5fb9f6155e48380c67c6e2b2dc2581b7db1a4b665d2c3818057b7efb6692"
@@ -16,9 +16,9 @@
           "26.3"
         ],
         "install_as": "LuckPerms.jar",
-        "version": "v5.5.71-bukkit",
-        "url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/b0mk8uS6/LuckPerms-Bukkit-5.5.71.jar",
-        "sha256": "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d",
+        "version": "v5.5.95-bukkit",
+        "url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/kDV5uNjT/LuckPerms-Bukkit-5.5.95.jar",
+        "sha256": "f559bad1effa0eaa00f44191d13512dcce962f271186043ed7ee1c10f39f36cf",
         "deps": []
       },
       {
@@ -31,9 +31,9 @@
         "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-paper.jar",
         "deps": [],
-        "version": "2.2.12",
-        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-paper-26.1-build-2.2.12.jar",
-        "sha256": "522d1e584a4e24d9d05272f9c19aef994bca9877445c0ce0e970c4fbe4b9b891"
+        "version": "2.2.14",
+        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.14/opanel-paper-26.1-build-2.2.14.jar",
+        "sha256": "ed5129fc2a1a79a7ce339faea7682a561a6e213993fb1bd3211b794ada5a1beb"
       }
     ],
     "excluded": [
@@ -91,18 +91,18 @@
         ]
       }
     ],
-    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag — it is current for the pinned loader, not trailing it.",
+    "_note": "The loader and Proxy Compatible Forge move together and nothing else: PCF's newest build covers MC up to 26.2, so NeoForge is pinned to 26.2.0.95 to match. Bumping the loader to 26.3 alone bricks the node at mod construction with NoSuchFieldError: ModConfig$Type COMMON (removed in NeoForge 26.3); upstream PR #94 is what would let it move back, and it is unmerged. tests/test_manifest.py::test_plugins_declare_mc_for_their_image is what fails if the loader and this plugin's declared mc diverge, which is why PCF carries mc 26.2 and no stale flag \u2014 it is current for the pinned loader, not trailing it.",
     "excluded": [
       {
         "name": "OPanel",
-        "_note": "excluded 2026-11-30; reason re-read from the jar 2026-12-02, because twice it was argued from the filename and the filename is a *minimum*: the newest neoforge artifact upstream has ever published (123 of them across 66 releases) is opanel-neoforge-1.21.5-build-2.2.12.jar, and what refuses this node is its manifest, not its name — META-INF/neoforge.mods.toml declares modId=\"minecraft\" versionRange=\"[1.21.5,1.21.9)\", a closed range, and this server is NeoForge 26.2. Every other neoforge asset is capped to one MC minor the same way (1.21.1 -> [1.21.1,1.21.3)). Fabric's jar by contrast says \"minecraft\": \">=26.1\" and so loads here. opanel-forge-26.3 is MinecraftForge, not NeoForge. Re-check with: unzip -p <jar> META-INF/neoforge.mods.toml"
+        "_note": "excluded 2026-11-30; reason re-read from the jar 2026-12-02, because twice it was argued from the filename and the filename is a *minimum*: the newest neoforge artifact upstream has ever published (123 of them across 66 releases) is opanel-neoforge-1.21.5-build-2.2.12.jar, and what refuses this node is its manifest, not its name \u2014 META-INF/neoforge.mods.toml declares modId=\"minecraft\" versionRange=\"[1.21.5,1.21.9)\", a closed range, and this server is NeoForge 26.2. Every other neoforge asset is capped to one MC minor the same way (1.21.1 -> [1.21.1,1.21.3)). Fabric's jar by contrast says \"minecraft\": \">=26.1\" and so loads here. opanel-forge-26.3 is MinecraftForge, not NeoForge. Re-check with: unzip -p <jar> META-INF/neoforge.mods.toml"
       }
     ]
   },
   {
     "name": "velocity",
     "type": "velocity",
-    "version": "4.3.1-45-p3",
+    "version": "4.3.1-45-p4",
     "args": {
       "VELOCITY_VERSION": "4.3.1-45",
       "VELOCITY_SHA256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75"
@@ -116,9 +116,9 @@
           "26.3"
         ],
         "install_as": "ViaVersion.jar",
-        "version": "5.12.3",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaVersion/versions/5.12.3/PAPER/ViaVersion-5.12.3.jar",
-        "sha256": "8dec6b62c7ec4f355e59175fc8eaeb825719ae8d308723617097dcaab7073531",
+        "version": "5.13.2",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaVersion/versions/5.13.2/PAPER/ViaVersion-5.13.2.jar",
+        "sha256": "76868b1f77c0dfafe844120ff8048e26f899b21e3e8e1653111e4ffdff7cf67e",
         "deps": [
           {
             "slug": "viabackwards",
@@ -140,9 +140,9 @@
           "26.3"
         ],
         "install_as": "ViaBackwards.jar",
-        "version": "5.12.3",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaBackwards/versions/5.12.3/PAPER/ViaBackwards-5.12.3.jar",
-        "sha256": "81a1ef49567f76ba4ad43f7489080bc580e3fcf3d9601b7e852820ed4b6cecc7",
+        "version": "5.13.2",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaBackwards/versions/5.13.2/PAPER/ViaBackwards-5.13.2.jar",
+        "sha256": "160582b694ceb3353bcaec726bab11570c52b5349e5dec457f2ce8263c00dc85",
         "deps": [
           {
             "slug": "viarewind",
@@ -164,9 +164,9 @@
           "26.3"
         ],
         "install_as": "ViaRewind.jar",
-        "version": "4.2.0",
-        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaRewind/versions/4.2.0/PAPER/ViaRewind-4.2.0.jar",
-        "sha256": "f5113ea939353fec6170e6d1b7d2326fab76fa8d0cee594f689796995fc96720",
+        "version": "4.2.1",
+        "url": "https://hangarcdn.papermc.io/plugins/ViaVersion/ViaRewind/versions/4.2.1/PAPER/ViaRewind-4.2.1.jar",
+        "sha256": "2dab430de6858b262f766652498201d4e37081baf8faf097e6bc1f83b0413612",
         "deps": [
           {
             "slug": "viabackwards",
@@ -181,7 +181,7 @@
         ]
       }
     ],
-    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys — none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag. -p3 adds the Via* suite: translation belongs to the front door, once for the whole fleet, so it is declared here and on no backend (tests/test_manifest.py::test_translation_is_declared_once_in_the_fleet). Hangar publishes the identical jar under its PAPER and VELOCITY platform keys — same sha256, same bytes — so `url` stays the PAPER path and `mc` stays the *game* protocol, which is also what scripts/resolve_plugins.py queries with: Hangar's VELOCITY platformVersion index is the *proxy's* version, and Via still declares only 3.4-4.2.1 there. That ceiling is Hangar metadata, not a runtime gate — 5.12.3 / 5.12.3 / 4.2.0 loaded on this exact jar on 2026-12-02 (spike-notes §30).",
+    "_note": "The proxy version is unchanged; the -pN suffix is the image revision. The Dockerfile now extracts default-velocity.toml from this jar and copies containers/lib/proxy-config.sh in, and the entrypoint converges the fleet's five keys \u2014 none of which the published 4.3.1-45 bytes have. A version tag is never re-pushed, so a rebuilt image needs a new tag. -p3 adds the Via* suite: translation belongs to the front door, once for the whole fleet, so it is declared here and on no backend (tests/test_manifest.py::test_translation_is_declared_once_in_the_fleet). Hangar publishes the identical jar under its PAPER and VELOCITY platform keys \u2014 same sha256, same bytes \u2014 so `url` stays the PAPER path and `mc` stays the *game* protocol, which is also what scripts/resolve_plugins.py queries with: Hangar's VELOCITY platformVersion index is the *proxy's* version, and Via still declares only 3.4-4.2.1 there. That ceiling is Hangar metadata, not a runtime gate \u2014 5.12.3 / 5.12.3 / 4.2.0 loaded on this exact jar on 2026-12-02 (spike-notes \u00a730).",
     "excluded": [
       {
         "name": "OPanel",
@@ -192,7 +192,7 @@
   {
     "name": "lobby",
     "type": "fabric",
-    "version": "26.3-0.20.1-p4",
+    "version": "26.3-0.20.1-p5",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -206,9 +206,9 @@
           "26.3"
         ],
         "install_as": "fabric-api.jar",
-        "version": "0.167.0+26.3",
-        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.167.0%2B26.3/fabric-api-0.167.0%2B26.3.jar",
-        "sha256": "ec6c9dbd884d68ae071fdc96cbdd91f2a5256bf3085a3b457e475827b31cad19",
+        "version": "0.170.1+26.4.1",
+        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.170.1%2B26.4.1/fabric-api-0.170.1%2B26.4.1.jar",
+        "sha256": "f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b",
         "deps": []
       },
       {
@@ -220,9 +220,9 @@
         ],
         "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-fabric.jar",
-        "version": "2.2.12",
-        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-fabric-26.1-build-2.2.12.jar",
-        "sha256": "e1685b49167ba6482dc44eccc42957a1b1deca47afe57874a910afde1514fcd7",
+        "version": "2.2.14",
+        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.14/opanel-fabric-26.1-build-2.2.14.jar",
+        "sha256": "1175d1ae2de3df7f41b731158210aafff6bf732da74d43dd8430ee73fc142878",
         "deps": []
       },
       {
@@ -263,7 +263,7 @@
   {
     "name": "survival",
     "type": "fabric",
-    "version": "26.3-0.20.1-p2",
+    "version": "26.3-0.20.1-p3",
     "args": {
       "FABRIC_MC": "26.3",
       "FABRIC_LOADER": "0.20.1"
@@ -277,9 +277,9 @@
           "26.3"
         ],
         "install_as": "fabric-api.jar",
-        "version": "0.167.0+26.3",
-        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.167.0%2B26.3/fabric-api-0.167.0%2B26.3.jar",
-        "sha256": "ec6c9dbd884d68ae071fdc96cbdd91f2a5256bf3085a3b457e475827b31cad19",
+        "version": "0.170.1+26.4.1",
+        "url": "https://github.com/FabricMC/fabric-api/releases/download/0.170.1%2B26.4.1/fabric-api-0.170.1%2B26.4.1.jar",
+        "sha256": "f12968c58ba86ada3840f3cab59db7e695974498b7aa85f7b8c759201a1f977b",
         "deps": []
       },
       {
@@ -291,9 +291,9 @@
         ],
         "_note": "the MC in the jar name is the *minimum* required game version (upstream's own release note); 26.1 installs on this server's 26.3",
         "install_as": "opanel-fabric.jar",
-        "version": "2.2.12",
-        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.12/opanel-fabric-26.1-build-2.2.12.jar",
-        "sha256": "e1685b49167ba6482dc44eccc42957a1b1deca47afe57874a910afde1514fcd7",
+        "version": "2.2.14",
+        "url": "https://github.com/opanel-mc/opanel/releases/download/2.2.14/opanel-fabric-26.1-build-2.2.14.jar",
+        "sha256": "1175d1ae2de3df7f41b731158210aafff6bf732da74d43dd8430ee73fc142878",
         "deps": []
       },
       {
